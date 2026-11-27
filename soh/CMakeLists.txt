@@ -647,6 +647,15 @@ add_custom_command(
 ################################################################################
 # Dependencies
 ################################################################################
+option(SOH_SMALL_GFXPOOL "Usar en PC los bufferes graficos reducidos de Wii (para probarlos)" OFF)
+option(SOH_GFXPOOL_STATS "Registrar el uso maximo de los bufferes graficos" OFF)
+if(SOH_SMALL_GFXPOOL)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE SOH_SMALL_GFXPOOL)
+endif()
+if(SOH_GFXPOOL_STATS)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE SOH_GFXPOOL_STATS)
+endif()
+
 add_dependencies(${PROJECT_NAME}
     libultraship
 )

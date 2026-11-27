@@ -8,6 +8,9 @@
 
 #include <libultraship/bridge/gfxdebuggerbridge.h>
 #include <libultraship/bridge/windowbridge.h>
+#ifdef SOH_GFXPOOL_STATS
+#include <libultraship/log/luslog.h>
+#endif
 #include "soh/Enhancements/gameconsole.h"
 #include "soh/OTRGlobals.h"
 
@@ -272,6 +275,32 @@ void Graph_TaskSet00(GraphicsContext* gfxCtx) {
     Sched_SendEntryMsg(&gSchedContext);
 }
 
+#ifdef SOH_GFXPOOL_STATS
+// Logs each new peak of the graphics buffers. Commands grow from the start of a buffer and
+// Graph_Alloc data grows from its end. The total is expressed in 8-byte Wii commands, so a
+// 64-bit PC build (16-byte commands) can be compared against the reduced sizes.
+static void Graph_LogPoolPeaks(GraphicsContext* gfxCtx) {
+    static const char* sNames[] = { "polyOpa", "polyXlu", "overlay" };
+    static const u32 sWiiLimits[] = { 128 * 1024, 64 * 1024, 32 * 1024 };
+    static u32 sPeaks[] = { 0, 0, 0 };
+    TwoHeadGfxArena* arenas[] = { &gfxCtx->polyOpa, &gfxCtx->polyXlu, &gfxCtx->overlay };
+    s32 i;
+
+    for (i = 0; i < 3; i++) {
+        u32 commands = arenas[i]->p - arenas[i]->bufp;
+        u32 dataBytes = ((u8*)arenas[i]->bufp + arenas[i]->size) - (u8*)arenas[i]->d;
+        u32 total = commands + (dataBytes + 7) / 8;
+
+        // Only report growth of at least 256 commands to keep the log readable
+        if (total >= sPeaks[i] + 256) {
+            sPeaks[i] = total;
+            LUSLOG_WARN("[GFXPOOL] %s peak %u of %u (commands %u, data %u bytes)", sNames[i], total, sWiiLimits[i],
+                        commands, dataBytes);
+        }
+    }
+}
+#endif
+
 void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState) {
     u32 problem;
 
@@ -363,6 +392,10 @@ void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState) {
             Fault_AddHungupAndCrash(__FILE__, __LINE__);
         }
     }
+
+#ifdef SOH_GFXPOOL_STATS
+    Graph_LogPoolPeaks(gfxCtx);
+#endif
 
     if (THGA_IsCrash(&gfxCtx->polyOpa)) {
         problem = true;
