@@ -164,7 +164,7 @@ if (NOT ESPEAK)
 endif()
 
 # soh/Extractor {{{
-list(FILTER ship__ EXCLUDE REGEX "soh/Extractor/*")
+list(FILTER soh__ EXCLUDE REGEX "soh/Extractor/")
 
 if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS|NintendoWii")
     file(GLOB_RECURSE soh__Extractor CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
@@ -398,8 +398,6 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
         "SPDLOG_NO_THREAD_ID;"
         "SPDLOG_NO_TLS;"
         "STBI_NO_THREAD_LOCALS;"
-        "PLATFORM_WII;"
-        "GEKKO;"
         SPDLOG_ACTIVE_LEVEL=${SPDLOG_MIN_CUTOFF}
         LOG_LEVEL_GAME_PRINTS=${SPDLOG_LEVEL_OFF}
     )
@@ -651,8 +649,10 @@ add_custom_command(
 ################################################################################
 add_dependencies(${PROJECT_NAME}
     libultraship
-    torch
 )
+if(TARGET torch)
+    add_dependencies(${PROJECT_NAME} torch)
+endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
     find_package(glfw3 REQUIRED)
@@ -721,9 +721,24 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "CafeOS")
         ${DEVKITPRO}/portlibs/wiiu/include/
     )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
+    # Paquetes: wii-sdl2, ppc-libogg, ppc-libvorbis, ppc-libopus, ppc-opusfile
+    # (ya vienen en la imagen devkitpro/devkitppc)
+    find_package(SDL2 REQUIRED)
+    find_package(Ogg REQUIRED)
+    find_package(Vorbis REQUIRED)
+    find_package(Opus REQUIRED)
+    find_package(OpusFile REQUIRED)
+    # libogc, wiiuse, bte y libm los agrega el toolchain despues de estas
     set(ADDITIONAL_LIBRARY_DEPENDENCIES
         "libultraship;"
-        # Las bibliotecas de Wii se enlazan desde el CMake raíz
+        SDL2::SDL2
+        Opusfile::Opusfile
+        Opus::opus
+        Vorbis::vorbisfile
+        Vorbis::vorbisenc
+        Vorbis::vorbis
+        Ogg::ogg
+        fat
     )
 else()
     find_package(SDL2)
@@ -843,9 +858,10 @@ wut_create_wuhb(${PROJECT_NAME}
 INSTALL(FILES ${CMAKE_CURRENT_BINARY_DIR}/soh.rpx ${CMAKE_CURRENT_BINARY_DIR}/soh.wuhb DESTINATION . COMPONENT ship)
 
 elseif(CMAKE_SYSTEM_NAME MATCHES "NintendoWii")
-    # Por ahora solo generamos el .elf. Más adelante añadiremos la conversión a .dol
     set_target_properties(${PROJECT_NAME} PROPERTIES
         OUTPUT_NAME "soh"
         SUFFIX ".elf"
     )
+    # soh.dol, para Homebrew Channel y Dolphin
+    ogc_create_dol(${PROJECT_NAME})
 endif()

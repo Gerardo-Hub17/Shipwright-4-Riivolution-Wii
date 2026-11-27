@@ -133,11 +133,6 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     set(CMAKE_CXX_FLAGS_DEBUG "-g -DDEBUG")
     set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
     set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
-elseif (CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
-    set(CMAKE_C_FLAGS_DEBUG "-g -DDEBUG -DGEKKO")
-    set(CMAKE_CXX_FLAGS_DEBUG "-g -DDEBUG -DGEKKO")
-    set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG -DGEKKO")
-    set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG -DGEKKO")
 else()
     set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG")
     set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
@@ -198,80 +193,20 @@ set(INCLUDE_MPQ_SUPPORT ON)
 add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
 
 ################################################################################
-# Wii-specific configuration (toolchain and libraries)
+# Wii
+#
+# Configurar con el toolchain oficial:
+#   cmake -S . -B build-wii -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Wii.cmake
+# El toolchain ya define __wii__ y GEKKO, agrega -mrvl -mcpu=750 -meabi -mhard-float
+# y enlaza libogc, wiiuse, bte y libm.
 ################################################################################
 if(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
-    # Definiciones de conveniencia
-    set(PLATFORM_WII TRUE)
-    add_compile_definitions(PLATFORM_WII=1 GEKKO=1)
     message(STATUS "Building for Nintendo Wii (devkitPPC)")
+    add_compile_definitions(PLATFORM_WII=1)
 
-    # Buscar rutas de devkitPPC y libogc usando variables de entorno o rutas por defecto
-    set(DEVKITPRO_ENV $ENV{DEVKITPRO})
-    if(NOT DEVKITPRO_ENV)
-        message(WARNING "DEVKITPRO environment variable not set. Trying common paths.")
-        set(DEVKITPRO_ENV "/opt/devkitpro")
-    endif()
-    set(DEVKITPPC_ENV $ENV{DEVKITPPC})
-    if(NOT DEVKITPPC_ENV)
-        set(DEVKITPPC_ENV "${DEVKITPRO_ENV}/devkitPPC")
-    endif()
-
-    # Buscar includes y bibliotecas de forma dinámica
-    find_path(LIBOGC_INCLUDE_DIR ogc/gcc.h
-        PATHS "${DEVKITPRO_ENV}/libogc/include"
-        "${DEVKITPRO_ENV}/portlibs/ppc/include"
-        NO_DEFAULT_PATH
-    )
-    find_path(WII_INCLUDE_DIR wii.h
-        PATHS "${DEVKITPPC_ENV}/powerpc-eabi/include"
-        "${DEVKITPRO_ENV}/portlibs/ppc/include"
-        NO_DEFAULT_PATH
-    )
-    find_library(LIBOGC_LIBRARY ogc
-        PATHS "${DEVKITPRO_ENV}/libogc/lib/wii"
-        "${DEVKITPRO_ENV}/portlibs/ppc/lib"
-        NO_DEFAULT_PATH
-    )
-    find_library(LIBFAT_LIBRARY fat
-        PATHS "${DEVKITPRO_ENV}/libogc/lib/wii"
-        NO_DEFAULT_PATH
-    )
-    find_library(LIBWIIUSE_LIBRARY wiiuse
-        PATHS "${DEVKITPRO_ENV}/libogc/lib/wii"
-        NO_DEFAULT_PATH
-    )
-    find_library(LIBBTE_LIBRARY bte
-        PATHS "${DEVKITPRO_ENV}/libogc/lib/wii"
-        NO_DEFAULT_PATH
-    )
-    find_library(LIBM_LIBRARY m
-        PATHS "${DEVKITPPC_ENV}/powerpc-eabi/lib"
-        NO_DEFAULT_PATH
-    )
-
-    # Verificar que se encontraron las básicas
-    if(NOT LIBOGC_LIBRARY OR NOT LIBFAT_LIBRARY OR NOT LIBWIIUSE_LIBRARY OR NOT LIBBTE_LIBRARY)
-        message(FATAL_ERROR "Could not find essential Wii libraries (ogc, fat, wiiuse, bte).")
-    endif()
-
-    # Guardar las bibliotecas encontradas
-    set(WII_LIBRARIES
-        ${LIBOGC_LIBRARY}
-        ${LIBFAT_LIBRARY}
-        ${LIBWIIUSE_LIBRARY}
-        ${LIBBTE_LIBRARY}
-        ${LIBM_LIBRARY}
-    )
-
-    # Guardar includes
-    set(WII_INCLUDE_DIRS
-        ${LIBOGC_INCLUDE_DIR}
-        ${WII_INCLUDE_DIR}
-    )
-    if(WII_INCLUDE_DIRS)
-        message(STATUS "Wii include dirs: ${WII_INCLUDE_DIRS}")
-    endif()
+    # No caben en memoria o no hacen falta en consola
+    set(INCLUDE_MPQ_SUPPORT OFF)
+    set(GFX_DEBUG_DISASSEMBLER OFF)
 endif()
 
 ################################################################################
@@ -312,18 +247,6 @@ if(NOT spdlog_FOUND)
     FetchContent_MakeAvailable(spdlog)
 endif()
 
-set(USE_STANDALONE          OFF CACHE BOOL "" FORCE)  # static lib, no CLI
-set(PORT_VERSION_ENDIANNESS ON  CACHE BOOL "" FORCE)  # 7-byte portVersion
-set(ROM_CRC_BSWAP           OFF CACHE BOOL "" FORCE)
-set(BUILD_UI                OFF CACHE BOOL "" FORCE)  # would fetch a 2nd libultraship
-set(BUILD_STORMLIB          OFF CACHE BOOL "" FORCE)  # target name clashes with LUS's `storm`
-set(BUILD_NAUDIO            OFF CACHE BOOL "" FORCE)
-
-set(BUILD_OOT               ON  CACHE BOOL "" FORCE)
-foreach(_torch_game SM64 MK64 SF64 PM64 FZERO BK64 MARIO_ARTIST)
-    set(BUILD_${_torch_game} OFF CACHE BOOL "" FORCE)
-endforeach()
-
 # SYSTEM only covers headers we include; torch and the libraries it fetches still warn while
 # compiling their own sources. None of that is ours to fix.
 if(MSVC)
@@ -362,116 +285,45 @@ function(quiet_dependency_tree dir)
     endforeach()
 endfunction()
 
+# En Wii no se compila torch ni las herramientas de assets: oot.o2r y soh.o2r se
+# generan en la PC (como en Switch) y se copian a la SD.
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
+
+set(USE_STANDALONE          OFF CACHE BOOL "" FORCE)  # static lib, no CLI
+set(PORT_VERSION_ENDIANNESS ON  CACHE BOOL "" FORCE)  # 7-byte portVersion
+set(ROM_CRC_BSWAP           OFF CACHE BOOL "" FORCE)
+set(BUILD_UI                OFF CACHE BOOL "" FORCE)  # would fetch a 2nd libultraship
+set(BUILD_STORMLIB          OFF CACHE BOOL "" FORCE)  # target name clashes with LUS's `storm`
+set(BUILD_NAUDIO            OFF CACHE BOOL "" FORCE)
+
+set(BUILD_OOT               ON  CACHE BOOL "" FORCE)
+foreach(_torch_game SM64 MK64 SF64 PM64 FZERO BK64 MARIO_ARTIST)
+    set(BUILD_${_torch_game} OFF CACHE BOOL "" FORCE)
+endforeach()
+
 add_subdirectory(torch SYSTEM)
 quiet_dependency_tree(${CMAKE_CURRENT_SOURCE_DIR}/torch)
 
 target_compile_definitions(torch INTERFACE YAML_CPP_STATIC_DEFINE)
 
-# -----------------------------------------------------------------------------
-# Host tools (soh-torch and soh-o2r-packer)
-# When cross-compiling (e.g. for Wii), these must be built with the host
-# compiler so they can run on the development machine.
-# -----------------------------------------------------------------------------
-set(TOOLS_SOURCES_TORCH
+# Build-time ROM extraction. soh links torch as a static library, which compiles out torch's
+# own CLI, so this supplies an entry point around the same code the game runs.
+add_executable(soh-torch EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/tools/torch-cli/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/soh/soh/Extractor/TorchExtract.cpp
 )
-set(TOOLS_SOURCES_PACKER
+target_include_directories(soh-torch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/soh/soh/Extractor)
+target_link_libraries(soh-torch PRIVATE torch)
+
+add_executable(soh-o2r-packer EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/tools/soh-o2r-packer/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/tools/soh-o2r-packer/PngTexture.cpp
 )
+target_link_libraries(soh-o2r-packer PRIVATE torch)
 
-if(CMAKE_CROSSCOMPILING)
-    message(STATUS "Cross-compiling: building host tools with ExternalProject")
-
-    # Detect host compilers (fallback to cc/c++ or gcc/g++)
-    if(NOT DEFINED HOST_C_COMPILER)
-        find_program(HOST_C_COMPILER cc)
-        if(NOT HOST_C_COMPILER)
-            find_program(HOST_C_COMPILER gcc)
-        endif()
-    endif()
-    if(NOT DEFINED HOST_CXX_COMPILER)
-        find_program(HOST_CXX_COMPILER c++)
-        if(NOT HOST_CXX_COMPILER)
-            find_program(HOST_CXX_COMPILER g++)
-        endif()
-    endif()
-    if(NOT HOST_C_COMPILER OR NOT HOST_CXX_COMPILER)
-        message(FATAL_ERROR "Could not find host compilers. Set HOST_C_COMPILER and HOST_CXX_COMPILER.")
-    endif()
-    message(STATUS "Host C compiler: ${HOST_C_COMPILER}")
-    message(STATUS "Host CXX compiler: ${HOST_CXX_COMPILER}")
-
-    include(ExternalProject)
-
-    # Build soh-torch as a host executable
-    ExternalProject_Add(
-        soh-torch-host
-        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}
-        BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/host_tools/torch
-        CMAKE_ARGS
-            -DCMAKE_C_COMPILER=${HOST_C_COMPILER}
-            -DCMAKE_CXX_COMPILER=${HOST_CXX_COMPILER}
-            -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-            -DSOH_TOOLS_ONLY=ON
-            -DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}
-        BUILD_COMMAND ${CMAKE_COMMAND} --build . --target soh-torch
-        INSTALL_COMMAND ""
-        EXCLUDE_FROM_ALL TRUE
-    )
-
-    # Build soh-o2r-packer as a host executable
-    ExternalProject_Add(
-        soh-o2r-packer-host
-        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}
-        BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/host_tools/packer
-        CMAKE_ARGS
-            -DCMAKE_C_COMPILER=${HOST_C_COMPILER}
-            -DCMAKE_CXX_COMPILER=${HOST_CXX_COMPILER}
-            -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-            -DSOH_TOOLS_ONLY=ON
-            -DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}
-        BUILD_COMMAND ${CMAKE_COMMAND} --build . --target soh-o2r-packer
-        INSTALL_COMMAND ""
-        EXCLUDE_FROM_ALL TRUE
-    )
-
-    # Create wrapper targets that copy the built executables to the expected locations
-    add_custom_target(soh-torch ALL
-        DEPENDS soh-torch-host
-        COMMAND ${CMAKE_COMMAND} -E copy
-            ${CMAKE_CURRENT_BINARY_DIR}/host_tools/torch/soh-torch${CMAKE_EXECUTABLE_SUFFIX}
-            ${CMAKE_CURRENT_BINARY_DIR}/soh-torch${CMAKE_EXECUTABLE_SUFFIX}
-        COMMENT "Copying host-built soh-torch"
-    )
-    add_custom_target(soh-o2r-packer ALL
-        DEPENDS soh-o2r-packer-host
-        COMMAND ${CMAKE_COMMAND} -E copy
-            ${CMAKE_CURRENT_BINARY_DIR}/host_tools/packer/soh-o2r-packer${CMAKE_EXECUTABLE_SUFFIX}
-            ${CMAKE_CURRENT_BINARY_DIR}/soh-o2r-packer${CMAKE_EXECUTABLE_SUFFIX}
-        COMMENT "Copying host-built soh-o2r-packer"
-    )
-
-    # The actual executables are the copied ones, used in custom commands
-    set(TOOL_TARGET_TORCH soh-torch)
-    set(TOOL_TARGET_PACKER soh-o2r-packer)
-else()
-    # Native build: compile tools directly
-    add_executable(soh-torch EXCLUDE_FROM_ALL ${TOOLS_SOURCES_TORCH})
-    target_include_directories(soh-torch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/soh/soh/Extractor)
-    target_link_libraries(soh-torch PRIVATE torch)
-
-    add_executable(soh-o2r-packer EXCLUDE_FROM_ALL ${TOOLS_SOURCES_PACKER})
-    target_link_libraries(soh-o2r-packer PRIVATE torch)
-
-    if(MSVC)
-        set_target_properties(soh-torch soh-o2r-packer PROPERTIES
-            MSVC_RUNTIME_LIBRARY "$<IF:$<CONFIG:Debug>,MultiThreadedDebug,MultiThreaded>")
-    endif()
-
-    set(TOOL_TARGET_TORCH soh-torch)
-    set(TOOL_TARGET_PACKER soh-o2r-packer)
+if(MSVC)
+    set_target_properties(soh-torch soh-o2r-packer PROPERTIES
+        MSVC_RUNTIME_LIBRARY "$<IF:$<CONFIG:Debug>,MultiThreadedDebug,MultiThreaded>")
 endif()
 
 # Target to generate OTRs. SOH_ROM_PATH takes roms and/or directories of roms; torch names each
@@ -481,7 +333,7 @@ set(SOH_ROM_PATH "${CMAKE_SOURCE_DIR}/roms" CACHE STRING "Roms, or directories o
 add_custom_target(
     ExtractAssets
     COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_BINARY_DIR}/soh/oot.o2r ${CMAKE_BINARY_DIR}/soh/oot-mq.o2r
-    COMMAND $<TARGET_FILE:${TOOL_TARGET_TORCH}>
+    COMMAND $<TARGET_FILE:soh-torch>
             --src ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/yml
             --dest ${CMAKE_BINARY_DIR}/soh
             --version ${CMAKE_PROJECT_VERSION}
@@ -489,7 +341,7 @@ add_custom_target(
     # torch caches extraction state next to the archive; drop it so the game's directory stays clean
     COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_BINARY_DIR}/soh/torch.hash.yml
     COMMENT "Running asset extraction..."
-    DEPENDS ${TOOL_TARGET_TORCH}
+    DEPENDS soh-torch
     BYPRODUCTS ${CMAKE_BINARY_DIR}/soh/oot.o2r ${CMAKE_BINARY_DIR}/soh/oot-mq.o2r
 )
 
@@ -510,13 +362,13 @@ add_custom_target(
     COMMAND ${CMAKE_COMMAND} -E rm -r -f ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/custom/shaders/
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/src/fast/shaders/ ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/custom/shaders/
 
-    COMMAND $<TARGET_FILE:${TOOL_TARGET_PACKER}>
+    COMMAND $<TARGET_FILE:soh-o2r-packer>
             ${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/custom
             ${CMAKE_BINARY_DIR}/soh/soh.o2r
             ${CMAKE_PROJECT_VERSION}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/soh/soh.o2r ${CMAKE_CURRENT_SOURCE_DIR}/soh.o2r
     COMMENT "Generating soh.o2r..."
-    DEPENDS ${TOOL_TARGET_PACKER}
+    DEPENDS soh-o2r-packer
     BYPRODUCTS ${CMAKE_SOURCE_DIR}/soh.o2r ${CMAKE_BINARY_DIR}/soh/soh.o2r
 )
 
@@ -531,23 +383,30 @@ if(SOH_TOOLS_ONLY)
     return()
 endif()
 
+endif() # NOT NintendoWii
+
 ################################################################################
 # Sub-projects
 ################################################################################
+if(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
+    # devkitPro no lo empaqueta; es solo de cabeceras
+    set(JSON_BuildTests OFF CACHE INTERNAL "")
+    FetchContent_Declare(
+        nlohmann_json
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG v3.11.3
+        GIT_SHALLOW TRUE
+        OVERRIDE_FIND_PACKAGE
+    )
+    FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
 add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship SYSTEM)
 quiet_target(libultraship "${WARNING_OVERRIDE}")
-target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
-add_subdirectory(soh)
-
-# ------------------------------------------------------------
-# Enlazar bibliotecas de Wii con los objetivos principales
-# ------------------------------------------------------------
-if(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
-    target_link_libraries(soh PRIVATE ${WII_LIBRARIES})
-    target_include_directories(soh PRIVATE ${WII_INCLUDE_DIRS})
-    target_link_libraries(libultraship PRIVATE ${WII_LIBRARIES})
-    target_include_directories(libultraship PRIVATE ${WII_INCLUDE_DIRS})
+if(INCLUDE_MPQ_SUPPORT)
+    target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
 endif()
+add_subdirectory(soh)
 
 set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE_TERMINAL YES)
 set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE "${CMAKE_SOURCE_DIR}/scripts/linux/appimage/soh.desktop")
