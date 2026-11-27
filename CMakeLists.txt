@@ -203,6 +203,9 @@ add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
 if(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
     message(STATUS "Building for Nintendo Wii (devkitPPC)")
     add_compile_definitions(PLATFORM_WII=1)
+    # La Wii es big-endian. Se define para todo el arbol porque z64audio.h,
+    # command_macros_base.h y color.h lo consultan sin incluir endianness.h antes.
+    add_compile_definitions(IS_BIGENDIAN)
 
     # No caben en memoria o no hacen falta en consola
     set(INCLUDE_MPQ_SUPPORT OFF)
