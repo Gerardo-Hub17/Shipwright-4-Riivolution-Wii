@@ -1,0 +1,71 @@
+name: wii
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+jobs:
+  build-wii:
+    runs-on: ubuntu-latest
+    # Ya trae devkitPPC, libogc, portlibs de Wii, cmake, ninja, git y python3
+    container: devkitpro/devkitppc:latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Descargar libultraship
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init --depth 1 libultraship
+
+      - name: Versiones
+        run: |
+          mkdir -p logs
+          {
+            cmake --version
+            "$DEVKITPPC/bin/powerpc-eabi-gcc" --version
+            dkp-pacman -Q
+          } | tee logs/versiones.log
+
+      - name: Configurar
+        run: |
+          cmake -S . -B build-wii -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Wii.cmake" \
+            -DCMAKE_BUILD_TYPE=Release 2>&1 | tee logs/configure.log
+
+      # -k 0: sigue aunque haya errores, para ver la lista completa de una vez
+      - name: Compilar
+        run: |
+          cmake --build build-wii --target soh -- -k 0 2>&1 | tee logs/build.log
+
+      - name: Resumen
+        if: always()
+        run: |
+          touch logs/build.log logs/configure.log
+          grep -hE "(error:|fatal error:|undefined reference|will not fit|overflowed|CMake Error)" \
+            logs/configure.log logs/build.log > logs/errores.txt || true
+          {
+            echo "### Build de Wii"
+            echo "Lineas de error: $(wc -l < logs/errores.txt)"
+            echo '```'
+            sed -E 's/.*(fatal error:|error:)/\1/' logs/errores.txt | sort | uniq -c | sort -rn | head -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f build-wii/soh/soh.elf ]; then
+            "$DEVKITPPC/bin/powerpc-eabi-size" -A build-wii/soh/soh.elf | tee logs/tamano.txt
+            { echo '```'; cat logs/tamano.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: soh-wii
+          path: |
+            logs/
+            build-wii/soh/soh.elf
+            build-wii/soh/soh.dol
+          if-no-files-found: warn
