@@ -26,7 +26,12 @@ enum class RomSearchMode {
 };
 
 class Extractor {
+#ifdef __wii__
+    // En Wii no se extrae: reservar aqui 64 MB agotaria la memoria al arrancar
+    std::unique_ptr<unsigned char[]> mRomData;
+#else
     std::unique_ptr<unsigned char[]> mRomData = std::make_unique<unsigned char[]>(MB64);
+#endif
     std::string mCurrentRomPath;
     std::string mSearchPath;
     size_t mCurRomSize = 0;

@@ -739,6 +739,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
     find_package(OpusFile REQUIRED)
     # Cabeceras sustitutas para bibliotecas que no existen en Wii (SDL2_net)
     target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/wii/include)
+    # Reemplaza a soh/Extractor/Extract.cpp, que no se compila en Wii
+    target_sources(${PROJECT_NAME} PRIVATE platform/wii/ExtractorStub.cpp)
     # libogc, wiiuse, bte y libm los agrega el toolchain despues de estas
     set(ADDITIONAL_LIBRARY_DEPENDENCIES
         "libultraship;"

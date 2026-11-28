@@ -448,6 +448,15 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
     OSFatal();
 #endif
 
+#ifdef __wii__
+    // Los .o2r llegan ya generados desde la PC: no hay carpeta assets/ ni se borran los viejos
+    if (shouldRegen) {
+        SohGui::RegisterPopup("Outdated ROM Archives",
+                              "Your oot.o2r or oot-mq.o2r were created with an incompatible version of SoH.\n"
+                              "Generate new ones on a PC and copy them to the SD card.",
+                              "OK", "", [&]() { exit(1); });
+    }
+#else
     if (!std::filesystem::exists(installPath + "/assets")) {
         SohGui::RegisterPopup("Extractor assets not found",
                               "No O2R files found. Missing 'assets/' folder needed to generate OTR file.\nPlease "
@@ -467,6 +476,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
                 "OK", "", [&]() { exit(1); });
         }
     }
+#endif
 
     std::shared_ptr<BS::thread_pool> threadPool = std::make_shared<BS::thread_pool>(1);
     std::optional<std::future<void>> extractionTask;
@@ -484,7 +494,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
                 if (sohArchiveVersionMatch) {
 #ifdef _WIN32
                     extractStep = ES_WINDOWS;
-#elif (defined(__WIIU__) || defined(__SWITCH__))
+#elif (defined(__WIIU__) || defined(__SWITCH__) || defined(__wii__))
                     extractStep = ES_VERIFY;
 #else
                     extractStep = args.empty() ? ES_EXTRACT : ES_EXTRACT_ARGS;

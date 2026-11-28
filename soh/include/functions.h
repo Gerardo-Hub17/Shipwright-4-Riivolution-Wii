@@ -13,6 +13,14 @@ extern "C"
 #include <libultraship/log/luslog.h>
 #include <soh/Enhancements/item-tables/ItemTableTypes.h>
 
+// libogc ya tiene guOrtho, guPerspective y guLookAt (con otros parametros) y SDL2 las usa.
+// En Wii las del juego se enlazan como soh_gu*, para que no choquen.
+#ifdef __wii__
+#define GU_SYMBOL(name) __asm__("soh_" #name)
+#else
+#define GU_SYMBOL(name)
+#endif
+
 #if (LOG_LEVEL_GAME_PRINTS >= SPDLOG_ACTIVE_LEVEL) && !(LOG_LEVEL_GAME_PRINTS >= 6)
 #define osSyncPrintf(...) lusprintf(__FILE__, __LINE__, LOG_LEVEL_GAME_PRINTS , __VA_ARGS__)
 #else
@@ -2332,7 +2340,7 @@ s32 osContStartReadData(OSMesgQueue* mq);
 void osContGetReadData(OSContPad* pad);
 void __osPackReadData(void);
 void guPerspectiveF(f32 mf[4][4], u16* perspNorm, f32 fovy, f32 aspect, f32 near, f32 far, f32 scale);
-void guPerspective(Mtx* m, u16* perspNorm, f32 fovy, f32 aspect, f32 near, f32 far, f32 scale);
+void guPerspective(Mtx* m, u16* perspNorm, f32 fovy, f32 aspect, f32 near, f32 far, f32 scale) GU_SYMBOL(guPerspective);
 s32 __osSpRawStartDma(s32 direction, void* devAddr, void* dramAddr, size_t size);
 s32 __osSiRawStartDma(s32 dir, void* addr);
 void osSpTaskYield(void);
@@ -2343,7 +2351,8 @@ void __osPfsRequestOneChannel(s32 channel, u8 poll);
 void __osPfsGetOneChannelData(s32 channel, OSContStatus* contData);
 void guMtxIdentF(f32 mf[4][4]);
 void guLookAtF(f32 mf[4][4], f32 xEye, f32 yEye, f32 zEye, f32 xAt, f32 yAt, f32 zAt, f32 xUp, f32 yUp, f32 zUp);
-void guLookAt(Mtx*, f32 xEye, f32 yEye, f32 zEye, f32 xAt, f32 yAt, f32 zAt, f32 xUp, f32 yUp, f32 zUp);
+void guLookAt(Mtx*, f32 xEye, f32 yEye, f32 zEye, f32 xAt, f32 yAt, f32 zAt, f32 xUp, f32 yUp, f32 zUp)
+    GU_SYMBOL(guLookAt);
 s32 osPfsAllocateFile(OSPfs* pfs, u16 companyCode, u32 gameCode, u8* gameName, u8* extName, s32 length, s32* fileNo);
 s32 __osPfsDeclearPage(OSPfs* pfs, __OSInode* inode, s32 fileSizeInPages, s32* startPage, u8 bank, s32* decleared,
                        s32* finalPage);
@@ -2380,7 +2389,7 @@ void osDpSetStatus(u32 status);
 s32 osPfsDeleteFile(OSPfs* pfs, u16 companyCode, u32 gameCode, u8* gameName, u8* extName);
 s32 __osPfsReleasePages(OSPfs* pfs, __OSInode* inode, u8 initialPage, u8 bank, __OSInodeUnit* finalPage);
 void guOrthoF(f32[4][4], f32, f32, f32, f32, f32, f32, f32);
-void guOrtho(Mtx*, f32, f32, f32, f32, f32, f32, f32);
+void guOrtho(Mtx*, f32, f32, f32, f32, f32, f32, f32) GU_SYMBOL(guOrtho);
 s16 coss(u16);
 void osViSetEvent(OSMesgQueue* mq, OSMesg m, u32 retraceCount);
 s32 osPfsIsPlug(OSMesgQueue* mq, u8* pattern);
