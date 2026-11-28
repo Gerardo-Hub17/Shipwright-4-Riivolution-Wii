@@ -67,7 +67,7 @@ jobs:
       - name: Compilar
         run: |
           ccache --zero-stats
-          cmake --build build-wii --target soh -- -k 0 2>&1 | tee logs/build.log
+          cmake --build build-wii --target soh_boot_dol -- -k 0 2>&1 | tee logs/build.log
 
       # Se guarda aunque la compilacion falle o se cancele: lo ya compilado sirve para la proxima
       - name: Guardar la cache de compilacion
@@ -81,7 +81,7 @@ jobs:
         if: always()
         run: |
           touch logs/build.log logs/configure.log
-          grep -hE "(error:|fatal error:|undefined reference|will not fit|overflowed|CMake Error)" \
+          grep -hE "(error:|fatal error:|undefined reference|will not fit|overflowed|no cabe|CMake Error)" \
             logs/configure.log logs/build.log > logs/errores.txt || true
           {
             echo "### Build de Wii"
@@ -94,19 +94,13 @@ jobs:
             ccache --show-stats || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f build-wii/soh/memoria.txt ]; then
+            cp build-wii/soh/memoria.txt logs/
+            { echo "### Memoria"; echo '```'; cat logs/memoria.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ -f build-wii/soh/soh.elf ]; then
-            "$DEVKITPPC/bin/powerpc-eabi-size" -A build-wii/soh/soh.elf | tee logs/tamano.txt
-            { echo '```'; cat logs/tamano.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            # El enlazador no comprueba si cabe: __Arena1Lo marca el final del programa en MEM1,
-            # que va de 0x80000000 a 0x81800000 (24 MB)
-            fin=$("$DEVKITPPC/bin/powerpc-eabi-nm" build-wii/soh/soh.elf | awk '$3 == "__Arena1Lo" { print $1 }')
-            if [ -n "$fin" ]; then
-              usado=$(( (16#$fin - 16#80000000) / 1024 ))
-              echo "**MEM1 usada por el programa: ${usado} KB de 24576 KB**" >> "$GITHUB_STEP_SUMMARY"
-              if [ "$usado" -ge 24576 ]; then
-                echo "::warning::El programa no cabe en MEM1 (${usado} KB de 24576 KB): el .dol no arrancara"
-              fi
-            fi
+            "$DEVKITPPC/bin/powerpc-eabi-size" -A -x build-wii/soh/soh.elf | tee logs/tamano.txt
+            { echo "### Secciones"; echo '```'; cat logs/tamano.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: actions/upload-artifact@v7
@@ -116,5 +110,5 @@ jobs:
           path: |
             logs/
             build-wii/soh/soh.elf
-            build-wii/soh/soh.dol
+            build-wii/soh/boot.dol
           if-no-files-found: warn

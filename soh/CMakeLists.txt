@@ -881,4 +881,6 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "NintendoWii")
         SUFFIX ".elf"
     )
     # No se genera soh.dol: un .dol normal no puede llevar la parte de MEM2.
+    # boot.dol contiene el cargador y el juego comprimido.
+    add_subdirectory(platform/wii/boot)
 endif()
