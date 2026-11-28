@@ -6,6 +6,13 @@
 #define COLLISION_CHECK_OC_MAX 50
 #define COLLISION_CHECK_OC_LINE_MAX 3
 
+#ifdef __wii__
+// <sys/types.h> de newlib define `quad` como macro (herencia BSD) y renombra los campos `quad` de
+// abajo. Se incluye primero y se anula, para que valga igual sin importar el orden de los includes.
+#include <sys/types.h>
+#undef quad
+#endif
+
 // From z64.h
 struct Actor;
 

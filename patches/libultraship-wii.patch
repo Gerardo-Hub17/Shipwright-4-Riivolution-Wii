@@ -1,0 +1,99 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 08cc791..d233cf8 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -68,6 +68,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
+     include(cmake/dependencies/openbsd.cmake)
+ endif()
+
++if(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
++    include(cmake/dependencies/wii.cmake)
++endif()
++
+ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
+     include(cmake/dependencies/windows.cmake)
+ endif()
+diff --git a/cmake/dependencies/common.cmake b/cmake/dependencies/common.cmake
+index 80dec56..efcc18c 100644
+--- a/cmake/dependencies/common.cmake
++++ b/cmake/dependencies/common.cmake
+@@ -29,10 +29,14 @@ target_sources(ImGui
+
+ target_sources(ImGui
+     PRIVATE
+-    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+     ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl2.cpp
+ )
+
++# La Wii no tiene OpenGL
++if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
++    target_sources(ImGui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
++endif()
++
+ target_include_directories(ImGui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends PRIVATE ${SDL2_INCLUDE_DIRS})
+
+ # ========= StormLib =============
+diff --git a/cmake/dependencies/wii.cmake b/cmake/dependencies/wii.cmake
+new file mode 100644
+index 0000000..99776c5
+--- /dev/null
++++ b/cmake/dependencies/wii.cmake
+@@ -0,0 +1,7 @@
++#=================== ImGui ===================
++# SDL2 para Wii (paquete wii-sdl2). Al enlazarlo como PUBLIC, sus cabeceras llegan tambien a
++# libultraship, que depende de ImGui.
++find_package(SDL2 REQUIRED)
++target_link_libraries(ImGui PUBLIC SDL2::SDL2)
++# No hay fork()/execvp() para abrir enlaces en otro programa
++target_compile_definitions(ImGui PUBLIC IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 45989b6..6abe86a 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -203,7 +203,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     endif()
+ else()
+     target_compile_definitions(libultraship PRIVATE
+-        ENABLE_OPENGL
++        $<$<NOT:$<PLATFORM_ID:NintendoWii>>:ENABLE_OPENGL>
+         $<$<CONFIG:Debug>:_DEBUG>
+         $<$<NOT:$<CONFIG:Debug>>:NDEBUG>
+         SPDLOG_ACTIVE_LEVEL=${SPDLOG_MIN_CUTOFF}
+diff --git a/src/fast/Fast3dGui.cpp b/src/fast/Fast3dGui.cpp
+index 237a502..8cd2eb3 100644
+--- a/src/fast/Fast3dGui.cpp
++++ b/src/fast/Fast3dGui.cpp
+@@ -26,6 +26,9 @@
+
+ #ifdef ENABLE_OPENGL
+ #include <imgui_impl_opengl3.h>
++#endif
++
++#if defined(ENABLE_OPENGL) || defined(__wii__)
+ #include <imgui_impl_sdl2.h>
+ #endif
+
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+index 2b51ad7..30ac7cb 100644
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -7,7 +7,7 @@
+ #include <stdbool.h>
+ #include <assert.h>
+ #include <stdio.h>
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__wii__)
+ #include <dlfcn.h>
+ #endif
+
+@@ -3974,6 +3974,10 @@ static bool IsValidResolvedAddress(uintptr_t addr) {
+     HMODULE module = nullptr;
+     return GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(addr), &module) != 0;
++#elif defined(__wii__)
++    // The Wii has no loadable modules, and code and data live at 0x80000000 or above, so an
++    // address in the segmented range is never a real pointer.
++    return false;
+ #else
+     // For non-Windows platforms, check whether the address belongs to a loaded object.
+     Dl_info info;

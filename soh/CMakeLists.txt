@@ -737,6 +737,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
     find_package(Vorbis REQUIRED)
     find_package(Opus REQUIRED)
     find_package(OpusFile REQUIRED)
+    # Cabeceras sustitutas para bibliotecas que no existen en Wii (SDL2_net)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/wii/include)
     # libogc, wiiuse, bte y libm los agrega el toolchain despues de estas
     set(ADDITIONAL_LIBRARY_DEPENDENCIES
         "libultraship;"

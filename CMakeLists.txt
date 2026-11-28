@@ -402,6 +402,32 @@ if(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
         OVERRIDE_FIND_PACKAGE
     )
     FetchContent_MakeAvailable(nlohmann_json)
+
+    # libultraship no conoce la Wii: sus cambios van como parche sobre el submodulo y se aplican
+    # aqui, al configurar. Si ya esta aplicado no se hace nada.
+    set(_lus_dir ${CMAKE_CURRENT_SOURCE_DIR}/libultraship)
+    set(_lus_patch ${CMAKE_CURRENT_SOURCE_DIR}/patches/libultraship-wii.patch)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_lus_patch})
+    execute_process(
+        COMMAND git apply --reverse --check ${_lus_patch}
+        WORKING_DIRECTORY ${_lus_dir}
+        RESULT_VARIABLE _lus_applied
+        OUTPUT_QUIET ERROR_QUIET
+    )
+    if(NOT _lus_applied EQUAL 0)
+        execute_process(
+            COMMAND git apply --whitespace=nowarn ${_lus_patch}
+            WORKING_DIRECTORY ${_lus_dir}
+            RESULT_VARIABLE _lus_result
+            ERROR_VARIABLE _lus_error
+        )
+        if(NOT _lus_result EQUAL 0)
+            message(FATAL_ERROR "No se pudo aplicar ${_lus_patch}:\n${_lus_error}\n"
+                "Si libultraship tiene aplicada una version anterior del parche, limpialo con:\n"
+                "  git -C libultraship checkout -f && git -C libultraship clean -fd")
+        endif()
+        message(STATUS "Parche de Wii aplicado a libultraship")
+    endif()
 endif()
 
 add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship SYSTEM)

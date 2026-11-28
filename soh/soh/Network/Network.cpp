@@ -8,6 +8,12 @@ void Network::Enable(const char* host, uint16_t port) {
         return;
     }
 
+#ifdef __wii__
+    // Todavia no hay red en Wii (ver platform/wii/include/SDL2/SDL_net.h)
+    SPDLOG_WARN("[Network] La red no esta disponible en Wii");
+    return;
+#endif
+
     if (SDLNet_ResolveHost(&networkAddress, host, port) == -1) {
         SPDLOG_ERROR("[Network] SDLNet_ResolveHost: {}", SDLNet_GetError());
     }
