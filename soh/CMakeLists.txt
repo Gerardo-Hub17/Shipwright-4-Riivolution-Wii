@@ -741,6 +741,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
     target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/wii/include)
     # Reemplaza a soh/Extractor/Extract.cpp, que no se compila en Wii
     target_sources(${PROJECT_NAME} PRIVATE platform/wii/ExtractorStub.cpp)
+    # El programa no cabe en MEM1 (24 MB): soh-wii.ld reparte entre MEM1 y MEM2
+    target_sources(${PROJECT_NAME} PRIVATE platform/wii/WiiMemory.c)
+    target_link_options(${PROJECT_NAME} PRIVATE "-T${CMAKE_CURRENT_SOURCE_DIR}/platform/wii/soh-wii.ld")
+    set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/wii/soh-wii.ld")
     # libogc, wiiuse, bte y libm los agrega el toolchain despues de estas
     set(ADDITIONAL_LIBRARY_DEPENDENCIES
         "libultraship;"
@@ -875,6 +880,5 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "NintendoWii")
         OUTPUT_NAME "soh"
         SUFFIX ".elf"
     )
-    # soh.dol, para Homebrew Channel y Dolphin
-    ogc_create_dol(${PROJECT_NAME})
+    # No se genera soh.dol: un .dol normal no puede llevar la parte de MEM2.
 endif()
