@@ -3,7 +3,13 @@ name: wii
 on:
   push:
     branches: [develop]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+
+# Si subes algo nuevo mientras compila, se cancela la compilacion anterior
+concurrency:
+  group: wii-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-wii:
@@ -14,8 +20,26 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      CCACHE_MAXSIZE: 500M
+      # Reconoce al compilador por su contenido: la cache sigue sirviendo aunque la imagen se reconstruya
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v7
+
+      # ccache guarda cada archivo compilado: lo que no cambio no se vuelve a compilar
+      - name: Instalar ccache
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ccache zstd
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+
+      - name: Recuperar la cache de compilacion
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: wii-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: wii-ccache-
 
       - name: Descargar libultraship
         run: |
@@ -35,12 +59,23 @@ jobs:
         run: |
           cmake -S . -B build-wii -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Wii.cmake" \
-            -DCMAKE_BUILD_TYPE=Release 2>&1 | tee logs/configure.log
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee logs/configure.log
 
       # -k 0: sigue aunque haya errores, para ver la lista completa de una vez
       - name: Compilar
         run: |
+          ccache --zero-stats
           cmake --build build-wii --target soh -- -k 0 2>&1 | tee logs/build.log
+
+      # Se guarda aunque la compilacion falle o se cancele: lo ya compilado sirve para la proxima
+      - name: Guardar la cache de compilacion
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: wii-ccache-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Resumen
         if: always()
@@ -54,10 +89,24 @@ jobs:
             echo '```'
             sed -E 's/.*(fatal error:|error:)/\1/' logs/errores.txt | sort | uniq -c | sort -rn | head -40 || true
             echo '```'
+            echo "### ccache (hits = archivos que no hubo que compilar)"
+            echo '```'
+            ccache --show-stats || true
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -f build-wii/soh/soh.elf ]; then
             "$DEVKITPPC/bin/powerpc-eabi-size" -A build-wii/soh/soh.elf | tee logs/tamano.txt
             { echo '```'; cat logs/tamano.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            # El enlazador no comprueba si cabe: __Arena1Lo marca el final del programa en MEM1,
+            # que va de 0x80000000 a 0x81800000 (24 MB)
+            fin=$("$DEVKITPPC/bin/powerpc-eabi-nm" build-wii/soh/soh.elf | awk '$3 == "__Arena1Lo" { print $1 }')
+            if [ -n "$fin" ]; then
+              usado=$(( (16#$fin - 16#80000000) / 1024 ))
+              echo "**MEM1 usada por el programa: ${usado} KB de 24576 KB**" >> "$GITHUB_STEP_SUMMARY"
+              if [ "$usado" -ge 24576 ]; then
+                echo "::warning::El programa no cabe en MEM1 (${usado} KB de 24576 KB): el .dol no arrancara"
+              fi
+            fi
           fi
 
       - uses: actions/upload-artifact@v7
