@@ -490,13 +490,9 @@ class GameInteractor {
         HooksToUnregister<H>::hooksForFilter.clear();
     }
 
-    void RemoveAllQueuedHooks() {
-#define DEFINE_HOOK(name, _) ProcessUnregisteredHooks<name>();
-
-#include "GameInteractor_HookTable.h"
-
-#undef DEFINE_HOOK
-    }
+    // Defined in GameInteractor.cpp on purpose: it names every hook, so a body here would instantiate and
+    // initialize the containers of all of them in each file that includes this header
+    void RemoveAllQueuedHooks();
 
     class HookFilter {
       public:
