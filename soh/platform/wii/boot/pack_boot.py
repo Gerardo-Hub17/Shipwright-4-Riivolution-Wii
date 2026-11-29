@@ -78,26 +78,32 @@ def build_payload(c, entry, segments):
     if not stored or len(stored) > c["BOOT_MAX_SEGMENTS"]:
         fail("numero de segmentos no admitido: %d" % len(stored))
 
+    # Primero los datos de MEM1: son los unicos que boot.dol tiene que apartar (boot_format.h)
+    stored.sort(key=lambda s: (s[0] >= c["BOOT_MEM2_ADDR"], s[0]))
     offset = c["BOOT_HEADER_SIZE"] + len(stored) * c["BOOT_SEGMENT_SIZE"]
     offset += -offset % 32
     table = b""
     blobs = b""
+    keep = offset
     for addr, data, mem_size in stored:
         packed = zlib.compress(data, 9) if data else b""
         table += struct.pack(">8I", addr, len(data), mem_size, offset + len(blobs), len(packed), 0, 0, 0)
         blobs += pad(packed)
+        if addr < c["BOOT_MEM2_ADDR"]:
+            keep = offset + len(blobs)
     total = offset + len(blobs)
-    header = struct.pack(">8I", c["BOOT_MAGIC"], c["BOOT_VERSION"], entry, total, len(stored), 0, 0, 0)
+    header = struct.pack(">8I", c["BOOT_MAGIC"], c["BOOT_VERSION"], entry, total, len(stored), keep, 0, 0)
     payload = pad(header + table) + blobs
     assert len(payload) == total
 
     limit = c["BOOT_BASE_ADDR"] - c["BOOT_PAYLOAD_ADDR"]
     if total > limit:
-        fail("los datos comprimidos ocupan %d bytes y solo caben %d" % (total, limit))
+        fail("los datos comprimidos ocupan %.2f MB y solo caben %.2f MB. Hay que reducir el tamano del juego"
+             % (total / MB, limit / MB))
     # La misma cuenta que BootBufferAddr() en boot_unpack.c
-    buffer_addr = (c["BOOT_MEM2_END"] - total) & ~31
+    buffer_addr = (c["BOOT_MEM2_END"] - keep) & ~31
     if mem2_end > buffer_addr:
-        fail("el juego en MEM2 llega a 0x%08X y la copia comprimida de boot.dol empieza en 0x%08X "
+        fail("el juego en MEM2 llega a 0x%08X y la copia temporal de boot.dol empieza en 0x%08X "
              "(sobran %.1f MB)" % (mem2_end, buffer_addr, (mem2_end - buffer_addr) / MB))
 
     stats = {
@@ -106,6 +112,7 @@ def build_payload(c, entry, segments):
         "mem2_used": mem2_end - 0x90000000,
         "raw": sum(len(data) for _, data, _ in stored),
         "packed": total,
+        "packed_limit": limit,
     }
     return payload, stats
 
@@ -160,6 +167,8 @@ def report(stats, dol_size):
             stats["mem2_used"] / MB, (0x033E0000 - stats["mem2_used"]) / MB),
         "boot.dol: %.1f MB (limite %.1f); el juego pasa de %.1f MB a %.1f MB comprimido" % (
             dol_size / MB, HBC_MAX_SIZE / MB, stats["raw"] / MB, stats["packed"] / MB),
+        "Comprimido: quedan %.2f MB antes del limite de %.1f MB" % (
+            (stats["packed_limit"] - stats["packed"]) / MB, stats["packed_limit"] / MB),
     ]) + "\n"
 
 

@@ -10,8 +10,8 @@ typedef void (*BootFlushFn)(void* ptr, uint32_t data_size, uint32_t code_size);
 
 uint32_t BootRead32(const uint8_t* p);
 
-/* Direccion de MEM2 donde se copian los datos comprimidos, segun su tamano */
-uint32_t BootBufferAddr(uint32_t total);
+/* Direccion de MEM2 de la copia temporal, segun su tamano */
+uint32_t BootBufferAddr(uint32_t size);
 
 /*
  * Descomprime todos los segmentos en su destino y pone a cero la parte sin datos

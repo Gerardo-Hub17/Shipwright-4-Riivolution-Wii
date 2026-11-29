@@ -79,24 +79,10 @@ static void PassArguments(uint32_t entry) {
 
 int main(void) {
     const uint8_t* payload = (const uint8_t*)BOOT_PAYLOAD_ADDR;
-    uint8_t* buffer;
     const char* error;
-    uint32_t total;
     uint32_t entry = 0;
 
-    if (BootRead32(payload) != BOOT_MAGIC) {
-        Fail("no se encuentran los datos del juego");
-    }
-
-    /* Se apartan los datos a MEM2 porque el juego se descomprime encima de ellos */
-    total = BootRead32(payload + 12);
-    if (total > BOOT_BASE_ADDR - BOOT_PAYLOAD_ADDR) {
-        Fail("datos del juego demasiado grandes");
-    }
-    buffer = (uint8_t*)BootBufferAddr(total);
-    memcpy(buffer, payload, total);
-
-    error = BootUnpack(buffer, MapAddress, FlushSegment, &entry);
+    error = BootUnpack(payload, MapAddress, FlushSegment, &entry);
     if (error != NULL) {
         Fail(error);
     }
