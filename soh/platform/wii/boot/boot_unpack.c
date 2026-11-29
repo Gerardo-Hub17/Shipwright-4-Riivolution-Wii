@@ -10,8 +10,12 @@ uint32_t BootRead32(const uint8_t* p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
+uint32_t BootBufferAddr(uint32_t total) {
+    return (BOOT_MEM2_END - total) & ~31u;
+}
+
 const char* BootUnpack(const uint8_t* payload, BootMapFn map, BootFlushFn flush, uint32_t* entry) {
-    uint32_t total, count, i;
+    uint32_t total, count, i, buffer;
 
     if (BootRead32(payload) != BOOT_MAGIC || BootRead32(payload + 4) != BOOT_VERSION) {
         return "no se encuentran los datos del juego";
@@ -22,6 +26,10 @@ const char* BootUnpack(const uint8_t* payload, BootMapFn map, BootFlushFn flush,
     if (count == 0 || count > BOOT_MAX_SEGMENTS) {
         return "tabla de segmentos no valida";
     }
+    if (total > BOOT_BASE_ADDR - BOOT_PAYLOAD_ADDR) {
+        return "datos del juego demasiado grandes";
+    }
+    buffer = BootBufferAddr(total);
 
     for (i = 0; i < count; i++) {
         const uint8_t* seg = payload + BOOT_HEADER_SIZE + i * BOOT_SEGMENT_SIZE;
@@ -38,7 +46,7 @@ const char* BootUnpack(const uint8_t* payload, BootMapFn map, BootFlushFn flush,
             return "segmento no valido";
         }
         /* En MEM1 el .bss lo borra el propio juego: puede llegar hasta donde esta boot.dol */
-        if (inMem2 ? (dest > BOOT_BUFFER_ADDR || memSize > BOOT_BUFFER_ADDR - dest)
+        if (inMem2 ? (dest > buffer || memSize > buffer - dest)
                    : (dest > BOOT_BASE_ADDR || fileSize > BOOT_BASE_ADDR - dest)) {
             return "un segmento pisaria al cargador";
         }

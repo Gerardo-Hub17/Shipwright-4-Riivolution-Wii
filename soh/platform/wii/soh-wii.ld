@@ -1,14 +1,16 @@
 /*
  * Linker script de SoH para Wii: reparte el programa entre las dos memorias.
  *
- *   MEM1 (0x80000000, 24 MB, rapida): el juego, el motor y todo lo que no este
- *                                     en la lista de abajo
- *   MEM2 (0x90000000, 64 MB, mas lenta): lo que casi no se ejecuta durante la
- *                                        partida y las tablas de excepciones
+ *   MEM1 (0x80000000, 24 MB, rapida): solo lo que esta en la lista de abajo: el
+ *                                     codigo del juego (soh/src), el motor
+ *                                     (libultraship) y las bibliotecas de la
+ *                                     consola
+ *   MEM2 (0x90000000, 64 MB, mas lenta): todo lo demas
  *
- * El reparto se hace por archivo. Para mover algo a MEM2 hay que agregar su
- * patron en las cuatro secciones .text2, .rodata2, .data2 y .bss2. Los datos
- * pequenos (.sdata, .sbss, .sdata2) siempre se quedan en MEM1.
+ * El reparto se hace por archivo. Para traer algo mas a MEM1 hay que agregar su
+ * patron en las cuatro secciones .text, .rodata, .data y .bss. Antes conviene
+ * mirar cuanto ocupa: el build de GitHub muestra la memoria por carpeta (ver
+ * memory_map.py). Los datos pequenos (.sdata, .sbss, .sdata2) siempre van en MEM1.
  *
  * Un .dol normal no puede traer nada en MEM2: lo carga boot.dol (ver boot/).
  *
@@ -30,12 +32,12 @@ PROVIDE_HIDDEN( __ipcbufferHi = 0x93400000 );
 
 /* boot.dol ocupa desde aqui mientras carga: lo que se copia en MEM1 debe terminar antes */
 __boot_base = 0x81180000;
-/* boot.dol deja aqui los datos comprimidos: el programa en MEM2 debe terminar antes */
-__boot_mem2_buffer = 0x92800000;
 
 MEMORY {
 	mem1 (rwx) : ORIGIN = 0x80003f00, LENGTH = 0x81800000 - 0x80003f00
-	mem2 (rwx) : ORIGIN = 0x90002000, LENGTH = 0x92800000 - 0x90002000
+	/* Se dejan al menos 4 MB para el heap. pack_boot.py comprueba ademas que
+	   quede sitio para la copia comprimida que usa boot.dol al arrancar */
+	mem2 (rwx) : ORIGIN = 0x90002000, LENGTH = 0x93000000 - 0x90002000
 }
 
 PHDRS {
@@ -50,77 +52,8 @@ PHDRS {
 SECTIONS {
 
 	/* ================================================================== */
-	/*   MEM2. Va primero: la primera regla que coincide se queda con la   */
+	/*   MEM1. Va primero: la primera regla que coincide se queda con la  */
 	/*   seccion de entrada                                                */
-	/* ================================================================== */
-
-	.text2 : {
-		*soh/Enhancements/randomizer/*(.text .text.* .gnu.linkonce.t.*)
-		*soh/Enhancements/debugger/*(.text .text.* .gnu.linkonce.t.*)
-		*soh/SohGui/*(.text .text.* .gnu.linkonce.t.*)
-		*soh/Network/*(.text .text.* .gnu.linkonce.t.*)
-		*libImGui.a:*(.text .text.* .gnu.linkonce.t.*)
-		*libspdlog.a:*(.text .text.* .gnu.linkonce.t.*)
-		*libprism.a:*(.text .text.* .gnu.linkonce.t.*)
-		. = ALIGN(32);
-	} > mem2 :text2 = 0
-
-	.rodata2 : ALIGN(32) {
-		*soh/Enhancements/randomizer/*(.rodata .rodata.* .gnu.linkonce.r.*)
-		*soh/Enhancements/debugger/*(.rodata .rodata.* .gnu.linkonce.r.*)
-		*soh/SohGui/*(.rodata .rodata.* .gnu.linkonce.r.*)
-		*soh/Network/*(.rodata .rodata.* .gnu.linkonce.r.*)
-		*libImGui.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
-		*libspdlog.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
-		*libprism.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
-	} > mem2 :data2
-
-	/* Las tablas de excepciones solo se leen cuando se lanza una excepcion */
-	.eh_frame_hdr : ALIGN(4) {
-		*(.eh_frame_hdr)
-		*(.eh_frame_entry .eh_frame_entry.*)
-	} > mem2 :data2
-
-	.eh_frame : ALIGN(4) {
-		KEEP( *(.eh_frame) )
-		*(.eh_frame.*)
-	} > mem2 :data2
-
-	.gcc_except_table : ALIGN(4) {
-		*(.gcc_except_table .gcc_except_table.*)
-	} > mem2 :data2
-
-	.gnu_extab : ALIGN(4) {
-		*(.gnu_extab*)
-	} > mem2 :data2
-
-	.data2 : ALIGN(32) {
-		*soh/Enhancements/randomizer/*(.data .data.* .gnu.linkonce.d.*)
-		*soh/Enhancements/debugger/*(.data .data.* .gnu.linkonce.d.*)
-		*soh/SohGui/*(.data .data.* .gnu.linkonce.d.*)
-		*soh/Network/*(.data .data.* .gnu.linkonce.d.*)
-		*libImGui.a:*(.data .data.* .gnu.linkonce.d.*)
-		*libspdlog.a:*(.data .data.* .gnu.linkonce.d.*)
-		*libprism.a:*(.data .data.* .gnu.linkonce.d.*)
-		. = ALIGN(32);
-	} > mem2 :data2
-
-	.bss2 (NOLOAD) : ALIGN(32) {
-		*soh/Enhancements/randomizer/*(.bss .bss.* .gnu.linkonce.b.* COMMON)
-		*soh/Enhancements/debugger/*(.bss .bss.* .gnu.linkonce.b.* COMMON)
-		*soh/SohGui/*(.bss .bss.* .gnu.linkonce.b.* COMMON)
-		*soh/Network/*(.bss .bss.* .gnu.linkonce.b.* COMMON)
-		*libImGui.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
-		*libspdlog.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
-		*libprism.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
-		. = ALIGN(32);
-	} > mem2 :bss2
-
-	/* El heap en MEM2 empieza aqui (ver WiiMemory.c) */
-	PROVIDE_HIDDEN( __mem2_end = ADDR(.bss2) + SIZEOF(.bss2) );
-
-	/* ================================================================== */
-	/*   MEM1                                                              */
 	/* ================================================================== */
 
 	.init : {
@@ -130,12 +63,23 @@ SECTIONS {
 	/* Code */
 	.text : ALIGN_WITH_INPUT {
 		KEEP( *(SORT_NONE(.init)) )
-		*(.text.unlikely .text.*_unlikely .text.unlikely.*)
-		*(.text.exit .text.exit.*)
-		*(.text.startup .text.startup.*)
-		*(.text.hot .text.hot.*)
-		*(SORT(.text.sorted.*))
-		*(.text .iplt .stub .text.* .gnu.linkonce.t.*)
+		*CMakeFiles/soh.dir/src/*(.text .text.* .gnu.linkonce.t.*)
+		*libultraship.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libogc.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libsysbase.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libc.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libm.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libgcc.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libz.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libaesnd.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libopengx.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libwiiuse.a:*(.text .text.* .gnu.linkonce.t.*)
+		*libbte.a:*(.text .text.* .gnu.linkonce.t.*)
+		*crtbegin*.o(.text .text.* .gnu.linkonce.t.*)
+		*crtend*.o(.text .text.* .gnu.linkonce.t.*)
+		*ecrti.o(.text .text.* .gnu.linkonce.t.*)
+		*ecrtn.o(.text .text.* .gnu.linkonce.t.*)
+		*(.iplt .stub)
 		KEEP( *(SORT_NONE(.fini)) )
 
 		/* Ensure segment size is 32-byte aligned */
@@ -146,7 +90,22 @@ SECTIONS {
 	.rodata : {
 		KEEP( *(.rodata.__sys_versioninfo) )
 
-		*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*CMakeFiles/soh.dir/src/*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libultraship.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libogc.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libsysbase.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libc.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libm.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libgcc.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libz.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libaesnd.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libopengx.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libwiiuse.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*libbte.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*crtbegin*.o(.rodata .rodata.* .gnu.linkonce.r.*)
+		*crtend*.o(.rodata .rodata.* .gnu.linkonce.r.*)
+		*ecrti.o(.rodata .rodata.* .gnu.linkonce.r.*)
+		*ecrtn.o(.rodata .rodata.* .gnu.linkonce.r.*)
 		*(.rodata1)
 
 		*(.fixup)
@@ -184,7 +143,22 @@ SECTIONS {
 	} > mem1 :data = 0
 
 	.data : ALIGN_WITH_INPUT {
-		*(.data .data.* .gnu.linkonce.d.*)
+		*CMakeFiles/soh.dir/src/*(.data .data.* .gnu.linkonce.d.*)
+		*libultraship.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libogc.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libsysbase.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libc.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libm.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libgcc.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libz.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libaesnd.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libopengx.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libwiiuse.a:*(.data .data.* .gnu.linkonce.d.*)
+		*libbte.a:*(.data .data.* .gnu.linkonce.d.*)
+		*crtbegin*.o(.data .data.* .gnu.linkonce.d.*)
+		*crtend*.o(.data .data.* .gnu.linkonce.d.*)
+		*ecrti.o(.data .data.* .gnu.linkonce.d.*)
+		*ecrtn.o(.data .data.* .gnu.linkonce.d.*)
 		*(.data1)
 		SORT(CONSTRUCTORS)
 	} > mem1 :data = 0
@@ -209,8 +183,22 @@ SECTIONS {
 
 	.bss (NOLOAD) : {
 		*(.dynbss)
-		*(.bss .bss.* .gnu.linkonce.b.*)
-		*(COMMON)
+		*CMakeFiles/soh.dir/src/*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libultraship.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libogc.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libsysbase.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libc.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libm.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libgcc.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libz.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libaesnd.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libopengx.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libwiiuse.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*libbte.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*crtbegin*.o(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*crtend*.o(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*ecrti.o(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*ecrtn.o(.bss .bss.* .gnu.linkonce.b.* COMMON)
 
 		/* Ensure segment size is 32-byte aligned */
 		. = ALIGN(32);
@@ -221,6 +209,51 @@ SECTIONS {
 
 	PROVIDE_HIDDEN( __Arena1Lo = (__bss_end + 0x1f) &~ 0x1f );
 	PROVIDE_HIDDEN( __Arena1Hi = 0x81800000                 );
+
+	/* ================================================================== */
+	/*   MEM2: todo lo que no se quedo en MEM1                             */
+	/* ================================================================== */
+
+	.text2 : {
+		*(.text .text.* .gnu.linkonce.t.*)
+		. = ALIGN(32);
+	} > mem2 :text2 = 0
+
+	/* Las tablas de excepciones solo se leen cuando se lanza una excepcion */
+	.eh_frame_hdr : ALIGN(32) {
+		*(.eh_frame_hdr)
+		*(.eh_frame_entry .eh_frame_entry.*)
+	} > mem2 :data2
+
+	.eh_frame : ALIGN(4) {
+		KEEP( *(.eh_frame) )
+		*(.eh_frame.*)
+	} > mem2 :data2
+
+	.gcc_except_table : ALIGN(4) {
+		*(.gcc_except_table .gcc_except_table.*)
+	} > mem2 :data2
+
+	.gnu_extab : ALIGN(4) {
+		*(.gnu_extab*)
+	} > mem2 :data2
+
+	.rodata2 : ALIGN(32) {
+		*(.rodata .rodata.* .gnu.linkonce.r.*)
+	} > mem2 :data2
+
+	.data2 : ALIGN(32) {
+		*(.data .data.* .gnu.linkonce.d.*)
+		. = ALIGN(32);
+	} > mem2 :data2
+
+	.bss2 (NOLOAD) : ALIGN(32) {
+		*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		. = ALIGN(32);
+	} > mem2 :bss2
+
+	/* El heap en MEM2 empieza aqui (ver WiiMemory.c) */
+	PROVIDE_HIDDEN( __mem2_end = ADDR(.bss2) + SIZEOF(.bss2) );
 
 	/* ====================== */
 	/*   Debugging metadata   */
@@ -280,7 +313,7 @@ SECTIONS {
 }
 
 ASSERT( ADDR(.sdata) + SIZEOF(.sdata) <= __boot_base,
-        "Wii: no cabe: lo que se carga en MEM1 llega hasta donde va boot.dol (mover mas cosas a MEM2 en soh-wii.ld)" )
+        "Wii: no cabe: lo que se carga en MEM1 llega hasta donde va boot.dol (quitar cosas de la lista de MEM1 en soh-wii.ld)" )
 /* Se deja al menos 1 MB de MEM1 libre para las bibliotecas de la consola */
 ASSERT( __bss_end <= 0x81700000,
-        "Wii: no cabe en MEM1: quedan menos de 1 MB libres (mover mas cosas a MEM2 en soh-wii.ld)" )
+        "Wii: no cabe en MEM1: quedan menos de 1 MB libres (quitar cosas de la lista de MEM1 en soh-wii.ld)" )

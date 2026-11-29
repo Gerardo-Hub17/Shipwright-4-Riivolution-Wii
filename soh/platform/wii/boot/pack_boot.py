@@ -67,9 +67,9 @@ def build_payload(c, entry, segments):
                 mem1_loaded_end = max(mem1_loaded_end, addr + len(data))
                 if addr + len(data) > c["BOOT_BASE_ADDR"]:
                     fail("lo que el juego carga en MEM1 llega a 0x%08X y boot.dol empieza en 0x%08X. "
-                         "Hay que mover mas cosas a MEM2 en soh-wii.ld" % (addr + len(data), c["BOOT_BASE_ADDR"]))
+                         "Hay que quitar cosas de la lista de MEM1 en soh-wii.ld" % (addr + len(data), c["BOOT_BASE_ADDR"]))
                 stored.append((addr, data, mem_size))
-        elif c["BOOT_MEM2_ADDR"] <= addr and end <= c["BOOT_BUFFER_ADDR"]:
+        elif c["BOOT_MEM2_ADDR"] <= addr and end <= c["BOOT_MEM2_END"]:
             mem2_end = max(mem2_end, end)
             stored.append((addr, data, mem_size))
         else:
@@ -91,9 +91,14 @@ def build_payload(c, entry, segments):
     payload = pad(header + table) + blobs
     assert len(payload) == total
 
-    limit = min(c["BOOT_BASE_ADDR"] - c["BOOT_PAYLOAD_ADDR"], c["BOOT_MEM2_END"] - c["BOOT_BUFFER_ADDR"])
+    limit = c["BOOT_BASE_ADDR"] - c["BOOT_PAYLOAD_ADDR"]
     if total > limit:
         fail("los datos comprimidos ocupan %d bytes y solo caben %d" % (total, limit))
+    # La misma cuenta que BootBufferAddr() en boot_unpack.c
+    buffer_addr = (c["BOOT_MEM2_END"] - total) & ~31
+    if mem2_end > buffer_addr:
+        fail("el juego en MEM2 llega a 0x%08X y la copia comprimida de boot.dol empieza en 0x%08X "
+             "(sobran %.1f MB)" % (mem2_end, buffer_addr, (mem2_end - buffer_addr) / MB))
 
     stats = {
         "mem1_used": mem1_end - 0x80000000,

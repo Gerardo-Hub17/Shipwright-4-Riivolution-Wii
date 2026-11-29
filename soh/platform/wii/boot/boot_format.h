@@ -21,7 +21,8 @@
 #define BOOT_PAYLOAD_ADDR 0x80100000u /* el .dol deja aqui los datos comprimidos */
 #define BOOT_BASE_ADDR 0x81180000u    /* codigo de boot.dol; lo que el juego carga en MEM1 termina antes */
 #define BOOT_MEM2_ADDR 0x90002000u    /* inicio de MEM2 para el juego */
-#define BOOT_BUFFER_ADDR 0x92800000u  /* copia de los datos comprimidos; el juego en MEM2 termina antes */
 #define BOOT_MEM2_END 0x933E0000u     /* a partir de aqui es de IOS */
+/* boot.dol copia los datos comprimidos justo antes de BOOT_MEM2_END (ver BootBufferAddr):
+   el juego en MEM2 tiene que terminar antes de esa copia */
 
 #endif
