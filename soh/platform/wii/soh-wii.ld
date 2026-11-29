@@ -183,6 +183,7 @@ SECTIONS {
 
 	.bss (NOLOAD) : {
 		*(.dynbss)
+		*(.bss.wii_main_stack) /* pila principal (WiiMemory.c) */
 		*CMakeFiles/soh.dir/src/*(.bss .bss.* .gnu.linkonce.b.* COMMON)
 		*libultraship.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
 		*libogc.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)

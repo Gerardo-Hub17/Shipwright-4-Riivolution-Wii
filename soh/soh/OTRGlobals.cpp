@@ -11,6 +11,9 @@
 #include <imgui.h>
 
 #include "ResourceManagerHelpers.h"
+#ifdef __wii__
+#include "WiiSystem.h"
+#endif
 #include <fast/Fast3dWindow.h>
 #include <libultraship/bridge/audiobridge.h>
 #include <libultraship/bridge/gfxdebuggerbridge.h>
@@ -405,6 +408,15 @@ static bool RemoveArchiveAcrossAppDirs(const std::string& fileName) {
     return !std::filesystem::exists(Ship::Context::LocateFileAcrossAppDirs(fileName, appShortName));
 }
 
+#ifdef __wii__
+// Sin interfaz grafica nadie puede responder a un aviso (su texto ya salio en pantalla)
+static void WiiStopIfPopups() {
+    if (SohGui::PopupsQueued() > 0) {
+        WiiSystem_Fail("No se puede continuar (ver el aviso de arriba)");
+    }
+}
+#endif
+
 void OTRGlobals::RunExtract(int argc, char* argv[]) {
     bool extractDone = false;
     ExtractSteps extractStep = ES_PORT_ARCHIVE;
@@ -736,6 +748,9 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
         }
 
     render:
+#ifdef __wii__
+        WiiStopIfPopups();
+#endif
         if (!WindowIsRunning()) {
             exit(0);
         }
@@ -793,6 +808,11 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
         sohFast3dWindow->EndFrame();
         ImGui::PopStyleColor(2);
     }
+
+#ifdef __wii__
+    // El aviso de que falta oot.o2r llega cuando el bucle ya termino
+    WiiStopIfPopups();
+#endif
 
 #ifdef __SWITCH__
     Ship::Switch::Init(Ship::PreInitPhase);
@@ -1559,11 +1579,21 @@ bool VerifyArchiveVersion(OTRVersion version) {
     return version.major != INT16_MAX && version.major != gBuildVersionMajor;
 }
 
+#ifdef __wii__
+#define WII_STEP(text) WiiSystem_Step(text)
+#else
+#define WII_STEP(text)
+#endif
+
 extern "C" void InitOTR(int argc, char* argv[]) {
+    WII_STEP("Abriendo soh.o2r y creando la ventana");
     OTRGlobals::Instance = new OTRGlobals();
+    WII_STEP("Comprobando los archivos del juego");
     OTRGlobals::Instance->RunExtract(argc, argv);
 
+    WII_STEP("Cargando los archivos del juego");
     OTRGlobals::Instance->Initialize();
+    WII_STEP("Preparando guardado, menus y actores");
     CustomMessageManager::Instance = new CustomMessageManager();
     ItemTableManager::Instance = new ItemTableManager();
     GameInteractor::Instance = new GameInteractor();
@@ -1599,8 +1629,10 @@ extern "C" void InitOTR(int argc, char* argv[]) {
     Sail::Instance = new Sail();
     Anchor::Instance = new Anchor();
 
+    WII_STEP("Cargando mensajes y audio");
     OTRMessage_Init();
     OTRAudio_Init();
+    WII_STEP("Preparando mejoras y randomizer");
     OTRExtScanner();
     VanillaItemTable_Init();
     DebugConsole_Init();

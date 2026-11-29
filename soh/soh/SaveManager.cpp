@@ -29,6 +29,10 @@ extern "C" {
 extern "C" SaveContext gSaveContext;
 using namespace std::string_literals;
 
+#ifdef __wii__
+int copy_file(const char* src, const char* dst);
+#endif
+
 void SaveManager::WriteSaveFile(const std::filesystem::path& savePath, const uintptr_t addr, void* dramAddr,
                                 const size_t size) {
     std::ofstream saveFile = std::ofstream(savePath, std::fstream::in | std::fstream::out | std::fstream::binary);
@@ -605,7 +609,7 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
                 std::string newFileName =
                     Ship::Context::GetPathRelativeToAppDirectory("Save") +
                     ("/file" + std::to_string(fileNum + 1) + "-" + std::to_string(GetUnixTimestamp()) + ".bak");
-#if defined(__SWITCH__) || defined(__WIIU__)
+#if defined(__SWITCH__) || defined(__WIIU__) || defined(__wii__)
                 copy_file(fileName.c_str(), newFileName.c_str());
                 std::filesystem::remove(fileName);
 #else
@@ -1219,8 +1223,9 @@ void SaveManager::InitFileMaxed() {
     Flags_SetRandomizerInf(RAND_INF_OBTAINED_ROCS_FEATHER);
 }
 
-#if defined(__WIIU__) || defined(__SWITCH__)
+#if defined(__WIIU__) || defined(__SWITCH__) || defined(__wii__)
 // std::filesystem::copy_file doesn't work properly with the Wii U's toolchain atm
+// En Wii (FAT) ademas no se puede renombrar un archivo encima de otro
 int copy_file(const char* src, const char* dst) {
     alignas(0x40) uint8_t buf[4096];
     FILE* r = fopen(src, "r");
@@ -1297,7 +1302,7 @@ void SaveManager::SaveFileThreaded(int fileNum, SaveContext* saveContext, int se
         std::filesystem::remove(tempFile);
     }
 
-#if defined(__SWITCH__) || defined(__WIIU__)
+#if defined(__SWITCH__) || defined(__WIIU__) || defined(__wii__)
     FILE* w = fopen(tempFile.c_str(), "w");
     std::string json_string = saveBlock.dump(1);
     fwrite(json_string.c_str(), sizeof(char), json_string.length(), w);
@@ -1308,7 +1313,7 @@ void SaveManager::SaveFileThreaded(int fileNum, SaveContext* saveContext, int se
     output.close();
 #endif
 
-#if defined(__SWITCH__) || defined(__WIIU__)
+#if defined(__SWITCH__) || defined(__WIIU__) || defined(__wii__)
     if (std::filesystem::exists(fileName)) {
         std::filesystem::remove(fileName);
     }
@@ -1432,7 +1437,7 @@ void SaveManager::LoadFile(int fileNum) {
         std::string newFileName =
             Ship::Context::GetPathRelativeToAppDirectory("Save") +
             ("/file" + std::to_string(fileNum + 1) + "-" + std::to_string(GetUnixTimestamp()) + ".bak");
-#if defined(__SWITCH__) || defined(__WIIU__)
+#if defined(__SWITCH__) || defined(__WIIU__) || defined(__wii__)
         copy_file(fileName.c_str(), newFileName.c_str());
         std::filesystem::remove(fileName);
 #else
@@ -2509,7 +2514,7 @@ void SaveManager::LoadStruct(const std::string& name, LoadStructFunc func) {
 void SaveManager::CopyZeldaFile(int from, int to) {
     assert(std::filesystem::exists(GetFileName(from)));
     DeleteZeldaFile(to);
-#if defined(__WIIU__) || defined(__SWITCH__)
+#if defined(__WIIU__) || defined(__SWITCH__) || defined(__wii__)
     copy_file(GetFileName(from).c_str(), GetFileName(to).c_str());
 #else
     std::filesystem::copy_file(GetFileName(from), GetFileName(to));

@@ -778,6 +778,10 @@ static bool WriteUserMappingLines(const std::vector<std::string>& lines) {
     }
 
     std::error_code error;
+#ifdef __wii__
+    // FAT no deja renombrar encima de un archivo existente
+    std::filesystem::remove(path, error);
+#endif
     std::filesystem::rename(tempPath, path, error);
     if (error) {
         SPDLOG_ERROR("Failed to move \"{}\" into place: {}", tempPath, error.message());

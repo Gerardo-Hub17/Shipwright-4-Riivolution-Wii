@@ -5,6 +5,10 @@
 #include "UIWidgets.hpp"
 #include "SohGui.hpp"
 
+#ifdef __wii__
+#include "WiiSystem.h"
+#endif
+
 extern "C" PlayState* gPlayState;
 struct SohModal {
     std::string title_;
@@ -72,6 +76,9 @@ void SohModalWindow::DrawElement() {
 
 void SohModalWindow::RegisterPopup(std::string title, std::string message, std::string button1, std::string button2,
                                    std::function<void()> button1callback, std::function<void()> button2callback) {
+#ifdef __wii__
+    WiiSystem_Report(("\nAviso: " + title + "\n" + message).c_str());
+#endif
     modals.push_back({ title, message, button1, button2, button1callback, button2callback });
 }
 
