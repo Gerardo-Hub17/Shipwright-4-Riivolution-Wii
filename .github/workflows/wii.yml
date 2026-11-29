@@ -98,6 +98,11 @@ jobs:
             cp build-wii/soh/memoria.txt logs/
             { echo "### Memoria"; echo '```'; cat logs/memoria.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+          # El mapa existe aunque el enlace falle porque algo no cabe
+          if [ -f build-wii/soh/soh.map ] && python3 soh/platform/wii/memory_map.py build-wii/soh/soh.map > logs/memoria-carpetas.txt; then
+            cat logs/memoria-carpetas.txt
+            { echo "### Memoria por carpeta"; echo '```'; cat logs/memoria-carpetas.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ -f build-wii/soh/soh.elf ]; then
             "$DEVKITPPC/bin/powerpc-eabi-size" -A -x build-wii/soh/soh.elf | tee logs/tamano.txt
             { echo "### Secciones"; echo '```'; cat logs/tamano.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -110,5 +115,6 @@ jobs:
           path: |
             logs/
             build-wii/soh/soh.elf
+            build-wii/soh/soh.map
             build-wii/soh/boot.dol
           if-no-files-found: warn
