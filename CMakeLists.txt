@@ -435,6 +435,29 @@ quiet_target(libultraship "${WARNING_OVERRIDE}")
 if(INCLUDE_MPQ_SUPPORT)
     target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
 endif()
+
+# La Wii no puede usar thread_local: GCC direcciona esas variables a partir de r2, y en libogc
+# r2 es la base de las constantes pequenas (.sdata2). Compila y enlaza, pero al ejecutar
+# pisaria memoria ajena. Aqui se quita de las dependencias que lo usan.
+if(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
+    target_compile_definitions(spdlog PRIVATE SPDLOG_NO_TLS)
+    target_compile_definitions(stb PRIVATE STBI_NO_THREAD_LOCALS)
+
+    # BS::thread_pool no tiene opcion para desactivarlo. Sus dos variables solo las leen
+    # BS::this_thread::get_index() y get_pool(), que no se usan: pueden ser globales normales.
+    FetchContent_GetProperties(ThreadPool SOURCE_DIR _threadpool_dir)
+    set(_threadpool_header ${_threadpool_dir}/include/BS_thread_pool.hpp)
+    file(READ ${_threadpool_header} _threadpool_code)
+    string(REPLACE "inline thread_local thread_info_" "inline thread_info_"
+        _threadpool_patched "${_threadpool_code}")
+    if(NOT _threadpool_patched STREQUAL _threadpool_code)
+        file(WRITE ${_threadpool_header} "${_threadpool_patched}")
+    endif()
+    if(_threadpool_patched MATCHES "inline thread_local")
+        message(FATAL_ERROR "Wii: no se pudo quitar thread_local de ${_threadpool_header}")
+    endif()
+endif()
+
 add_subdirectory(soh)
 
 set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE_TERMINAL YES)

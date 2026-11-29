@@ -1073,7 +1073,12 @@ void OTRAudio_Thread() {
         const u32 total_samples = total_frames * NUM_AUDIO_CHANNELS;
 
         // 3 is the maximum authentic frame divisor.
+#ifdef __wii__
+        // La Wii no puede usar thread_local. Este bloque solo lo usa el hilo de audio.
+        static s16 audio_buffer[SAMPLES_HIGH * NUM_AUDIO_CHANNELS * 3];
+#else
         static thread_local s16 audio_buffer[SAMPLES_HIGH * NUM_AUDIO_CHANNELS * 3];
+#endif
 
         for (int i = 0; i < AUDIO_FRAMES_PER_UPDATE; i++) {
             AudioMgr_CreateNextAudioBuffer(audio_buffer + i * (num_audio_samples * NUM_AUDIO_CHANNELS),

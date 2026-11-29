@@ -6,6 +6,8 @@ Uso: memory_map.py soh.map [--top 30] [--files 30] [--functions 20]
 Ademas lista los archivos y las funciones con mas codigo, para saber donde recortar.
 Las lineas son cortas para poder leerlas en un telefono.
 
+Al principio avisa si queda alguna variable thread_local, que en Wii corrompe memoria.
+
 Sirve tambien cuando el enlace falla porque algo no cabe: ld escribe el mapa igual.
 """
 import argparse
@@ -126,6 +128,21 @@ def table(groups, top):
     return out
 
 
+def thread_locals(lines):
+    """Variables thread_local que quedan: las secciones .tbss y .tdata."""
+    found = {}
+    for _, section, _, size, path in read_map(lines):
+        if size and section.startswith((".tbss", ".tdata")):
+            found[(section, path)] = found.get((section, path), 0) + size
+    if not found:
+        return ["Variables thread_local: ninguna (bien)"]
+    out = ["OJO: quedan variables thread_local (fallan en Wii)"]
+    for (section, path), size in sorted(found.items(), key=lambda item: -item[1]):
+        out.append("%6d bytes %s" % (size, short_file(path, 39)))
+        out.append("       " + section[:45])
+    return out
+
+
 def largest(files, functions, file_count, function_count):
     out = ["", "Archivos con mas codigo (MB)"]
     for path, size in sorted(files.items(), key=lambda item: -item[1])[:file_count]:
@@ -145,10 +162,12 @@ def main():
     parser.add_argument("--functions", type=int, default=20)
     args = parser.parse_args()
     with open(args.map, encoding="utf-8", errors="replace") as stream:
-        groups, files, functions = summarize(stream)
+        lines = stream.readlines()
+    groups, files, functions = summarize(lines)
     if not groups:
         sys.exit("memory_map: no se encontro ninguna seccion en " + args.map)
-    out = table(groups, args.top) + largest(files, functions, args.files, args.functions)
+    out = thread_locals(lines) + [""] + table(groups, args.top)
+    out += largest(files, functions, args.files, args.functions)
     print("\n".join(out))
 
 
