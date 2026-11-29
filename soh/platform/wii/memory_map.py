@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Resume el mapa del enlazador: cuanto ocupa cada carpeta o biblioteca en MEM1 y MEM2.
 
-Uso: memory_map.py soh.map [--top 30]
+Uso: memory_map.py soh.map [--top 30] [--files 30] [--functions 20]
+
+Ademas lista los archivos y las funciones con mas codigo, para saber donde recortar.
+Las lineas son cortas para poder leerlas en un telefono.
 
 Sirve tambien cuando el enlace falla porque algo no cabe: ld escribe el mapa igual.
 """
@@ -69,9 +72,17 @@ def kind_of(output):
     return "datos"
 
 
+def short_file(path, width):
+    """Quita el principio comun de las rutas y recorta por la izquierda."""
+    name = re.sub(r"^.*CMakeFiles/[^/]+\.dir/(soh/)?", "", path)
+    name = re.sub(r"^.*/([^/]+\.a\()", r"\1", name)
+    return name if len(name) <= width else "..." + name[3 - width:]
+
+
 def summarize(lines):
-    groups = {}
-    for output, _, address, size, path in read_map(lines):
+    """Devuelve (carpetas, codigo por archivo, codigo por funcion)."""
+    groups, files, functions = {}, {}, {}
+    for output, section, address, size, path in read_map(lines):
         if size == 0 or output is None:
             continue
         if 0x80000000 <= address < 0x82000000:
@@ -80,49 +91,65 @@ def summarize(lines):
             memory = 2
         else:
             continue  # secciones de depuracion
+        kind = kind_of(output)
         row = groups.setdefault(group_name(path), {})
-        key = (memory, kind_of(output))
-        row[key] = row.get(key, 0) + size
-    return groups
+        row[(memory, kind)] = row.get((memory, kind), 0) + size
+        if kind == "codigo":
+            files[path] = files.get(path, 0) + size
+            if section.startswith(".text."):
+                key = (section[len(".text."):], path)
+                functions[key] = functions.get(key, 0) + size
+    return groups, files, functions
 
 
 def table(groups, top):
-    columns = [(memory, kind) for memory in (1, 2) for kind in ("codigo", "datos", "bss")]
-    header = "%-34s %25s | %25s" % ("MB por carpeta o biblioteca", "---------- MEM1 ---------",
-                                    "---------- MEM2 ---------")
-    names = "%-34s %8s %8s %7s | %8s %8s %7s" % (("",) + tuple(kind for _, kind in columns))
+    def sizes(row):
+        return (sum(size for key, size in row.items() if key[0] == 1),
+                sum(size for key, size in row.items() if key[0] == 2),
+                row.get((1, "codigo"), 0) + row.get((2, "codigo"), 0))
+
+    def line(name, row):
+        return "%-28s %6.2f %6.2f %6.2f" % ((name[-28:],) + tuple(size / MB for size in sizes(row)))
+
     ordered = sorted(groups, key=lambda g: -sum(groups[g].values()))
-    shown = ordered[:top]
-    rows = [(name, groups[name]) for name in shown]
     rest, total = {}, {}
-    for name in ordered:
+    for index, name in enumerate(ordered):
         for key, size in groups[name].items():
             total[key] = total.get(key, 0) + size
-            if name not in shown:
+            if index >= top:
                 rest[key] = rest.get(key, 0) + size
+    out = ["MB por carpeta o biblioteca    MEM1   MEM2 codigo"]
+    out += [line(name, groups[name]) for name in ordered[:top]]
     if rest:
-        rows.append(("(%d mas)" % (len(ordered) - len(shown)), rest))
-    rows.append(("TOTAL", total))
-    out = [header, names]
-    for name, row in rows:
-        values = tuple(row.get(key, 0) / MB for key in columns)
-        out.append("%-34s %8.2f %8.2f %7.2f | %8.2f %8.2f %7.2f" % ((name[-34:],) + values))
-    for memory in (1, 2):
-        out.append("MEM%d en total: %.2f MB" % (
-            memory, sum(size for key, size in total.items() if key[0] == memory) / MB))
-    return "\n".join(out) + "\n"
+        out.append(line("(%d mas)" % (len(ordered) - top), rest))
+    out.append(line("TOTAL", total))
+    return out
+
+
+def largest(files, functions, file_count, function_count):
+    out = ["", "Archivos con mas codigo (MB)"]
+    for path, size in sorted(files.items(), key=lambda item: -item[1])[:file_count]:
+        out.append("%6.2f %s" % (size / MB, short_file(path, 45)))
+    out += ["", "Funciones mas grandes (KB)"]
+    for (name, path), size in sorted(functions.items(), key=lambda item: -item[1])[:function_count]:
+        out.append("%6d %s" % (size // 1024, short_file(path, 45)))
+        out.append("       " + name[:45])
+    return out
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("map")
     parser.add_argument("--top", type=int, default=30)
+    parser.add_argument("--files", type=int, default=30)
+    parser.add_argument("--functions", type=int, default=20)
     args = parser.parse_args()
     with open(args.map, encoding="utf-8", errors="replace") as stream:
-        groups = summarize(stream)
+        groups, files, functions = summarize(stream)
     if not groups:
         sys.exit("memory_map: no se encontro ninguna seccion en " + args.map)
-    print(table(groups, args.top), end="")
+    out = table(groups, args.top) + largest(files, functions, args.files, args.functions)
+    print("\n".join(out))
 
 
 if __name__ == "__main__":
