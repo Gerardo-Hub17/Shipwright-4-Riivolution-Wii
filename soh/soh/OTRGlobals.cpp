@@ -311,6 +311,9 @@ OTRGlobals::OTRGlobals() {
 
     SohGui::SetupMenu();
 
+#ifndef __wii__
+    // En Wii la interfaz no se dibuja, y estas fuentes (NotoSansJP sobre todo, con sus copias)
+    // gastan mas de 15 MB
     if (sohArchiveVersionMatch) {
 
         auto overlay = context->GetRawInstance()->GetWindow()->GetGui()->GetGameOverlay();
@@ -328,6 +331,7 @@ OTRGlobals::OTRGlobals() {
         fontJapanese = CreateFontWithSize(24.0f, "fonts/NotoSansJP-Regular.ttf", true);
         ImGui::GetIO().FontDefault = fontStandardLarger;
     }
+#endif
 
     previousImGuiScaleIndex = -1;
     previousImGuiScale = defaultImGuiScale;
@@ -415,6 +419,21 @@ static void WiiStopIfPopups() {
         WiiSystem_Fail("No se puede continuar (ver el aviso de arriba)");
     }
 }
+
+static void WiiReportVersion(const char* name, const OTRVersion& version) {
+    char text[128];
+    if (version.major == INT16_MAX) {
+        return; // no esta: ya se informo al arrancar
+    }
+    if (version.major == 0 && version.minor == 0 && version.patch == 0) {
+        snprintf(text, sizeof(text), "%s: no se pudo leer su version", name);
+    } else {
+        snprintf(text, sizeof(text), "%s: version %u.%u.%u (este juego necesita %u.x)", name,
+                 static_cast<unsigned>(version.major), static_cast<unsigned>(version.minor),
+                 static_cast<unsigned>(version.patch), static_cast<unsigned>(gBuildVersionMajor));
+    }
+    WiiSystem_Report(text);
+}
 #endif
 
 void OTRGlobals::RunExtract(int argc, char* argv[]) {
@@ -428,6 +447,10 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
     OTRVersion mqVersion = DetectOTRVersion("oot-mq.o2r", true);
 
     bool shouldRegen = VerifyArchiveVersion(vanillaVersion) || VerifyArchiveVersion(mqVersion);
+#ifdef __wii__
+    WiiReportVersion("oot.o2r", vanillaVersion);
+    WiiReportVersion("oot-mq.o2r", mqVersion);
+#endif
 
     std::filesystem::path ownPath;
     std::vector<std::string> args;
@@ -464,8 +487,8 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
     // Los .o2r llegan ya generados desde la PC: no hay carpeta assets/ ni se borran los viejos
     if (shouldRegen) {
         SohGui::RegisterPopup("Outdated ROM Archives",
-                              "Your oot.o2r or oot-mq.o2r were created with an incompatible version of SoH.\n"
-                              "Generate new ones on a PC and copy them to the SD card.",
+                              "Your oot.o2r or oot-mq.o2r are damaged or come from an incompatible version\n"
+                              "of SoH. Generate new ones and copy them to the SD card.",
                               "OK", "", [&]() { exit(1); });
     }
 #else

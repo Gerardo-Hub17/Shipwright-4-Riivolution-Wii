@@ -13,6 +13,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <malloc.h> // despues de stdlib.h, o sus declaraciones chocan
 #include <unistd.h>
 
 #include <fat.h>
@@ -227,6 +228,7 @@ extern "C" void WiiSystem_Fail(const char* reason) {
 }
 
 extern "C" void WiiSystem_Step(const char* text) {
-    Report("> %s [libre: MEM1 %.1f, MEM2 %.1f MB]", text, MEGABYTES(SYS_GetArena1Size()),
-           MEGABYTES(SYS_GetArena2Size()));
+    // "heap" es lo que malloc ya tomo de esas zonas y tiene sin usar
+    Report("> %s [libre: MEM1 %.1f, MEM2 %.1f, heap %.1f MB]", text, MEGABYTES(SYS_GetArena1Size()),
+           MEGABYTES(SYS_GetArena2Size()), MEGABYTES(mallinfo().fordblks));
 }

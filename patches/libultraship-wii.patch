@@ -46,6 +46,48 @@ index 0000000..99776c5
 +target_link_libraries(ImGui PUBLIC SDL2::SDL2)
 +# No hay fork()/execvp() para abrir enlaces en otro programa
 +target_compile_definitions(ImGui PUBLIC IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+diff --git a/include/ship/resource/archive/O2rArchive.h b/include/ship/resource/archive/O2rArchive.h
+index 1314c6c..8cfc30d 100644
+--- a/include/ship/resource/archive/O2rArchive.h
++++ b/include/ship/resource/archive/O2rArchive.h
+@@ -2,6 +2,7 @@
+
+ #undef _DLL
+
++#include <cstdio>
+ #include <string>
+ #include <stdint.h>
+ #include <string>
+@@ -71,6 +72,22 @@ class O2rArchive final : virtual public Archive {
+     std::shared_ptr<File> LoadFile(uint64_t hash);
+
+   private:
++#ifdef __wii__
++    // En Wii no se usa libzip: guarda en memoria el directorio entero de cada archivo
++    // abierto (varios MB por copia con los 35 000 archivos de oot.o2r). Basta con esto.
++    struct Entry {
++        uint64_t hash;
++        uint32_t headerOffset;
++        uint32_t compressedSize;
++        uint32_t size;
++        uint16_t method;
++    };
++    bool ReadIndex();
++    FILE* mFile = nullptr;
++    std::mutex mFileMutex;
++    std::vector<Entry> mEntries;
++    std::vector<uint8_t> mChunk;
++#else
+     /** @brief Acquires a zip_t* handle from the pool, opening a new one if the pool is empty. */
+     zip_t* GetZipHandle();
+     /** @brief Returns a zip_t* handle back to the pool for reuse. */
+@@ -78,5 +95,6 @@ class O2rArchive final : virtual public Archive {
+     zip_t* mZipArchive;
+     std::mutex mPoolMutex;
+     std::vector<zip_t*> mZipArchivePool;
++#endif
+ };
+ } // namespace Ship
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
 index 45989b6..6abe86a 100644
 --- a/src/CMakeLists.txt
@@ -149,6 +191,299 @@ index 361a1f7..0c15c08 100644
          mLogger = std::make_shared<spdlog::logger>("multi_sink", sinks.begin(), sinks.end());
          GetLogger()->set_level(debugBuildLogLevel);
          GetLogger()->flush_on(spdlog::level::trace);
+diff --git a/src/ship/resource/archive/ArchiveManager.cpp b/src/ship/resource/archive/ArchiveManager.cpp
+index 463ae99..c8cf8f9 100644
+--- a/src/ship/resource/archive/ArchiveManager.cpp
++++ b/src/ship/resource/archive/ArchiveManager.cpp
+@@ -289,8 +289,17 @@ std::shared_ptr<Archive> ArchiveManager::AddArchive(std::shared_ptr<Archive> arc
+         mGameVersions.push_back(archive->GetGameVersion());
+     }
+     const auto fileList = archive->ListFiles();
++#ifdef __wii__
++    // Sin memoria para guardar cada nombre dos veces: pasan del archivo al gestor
++    // (ResetVirtualFileSystem los vuelve a leer al reabrirlo)
++    for (auto it = fileList->begin(); it != fileList->end(); it = fileList->erase(it)) {
++        const uint64_t hash = it->first;
++        std::string& filename = mHashes[hash];
++        filename = std::move(it->second);
++#else
+     for (auto& [hash, filename] : *fileList.get()) {
+         mHashes[hash] = filename;
++#endif
+         mFileToArchive[hash] = archive;
+
+         size_t lastSlash = filename.find_last_of('/');
+diff --git a/src/ship/resource/archive/O2rArchive.cpp b/src/ship/resource/archive/O2rArchive.cpp
+index 13d9750..d421971 100644
+--- a/src/ship/resource/archive/O2rArchive.cpp
++++ b/src/ship/resource/archive/O2rArchive.cpp
+@@ -5,6 +5,260 @@
+ #include "spdlog/spdlog.h"
+ #include <unordered_map>
+
++#ifdef __wii__
++
++#include "ship/utils/StrHash64.h"
++
++#include <algorithm>
++#include <cerrno>
++#include <cstring>
++#include <zlib.h>
++
++namespace Ship {
++namespace {
++constexpr size_t kChunkSize = 16 * 1024;
++
++// El formato zip es little-endian: se arma byte a byte
++uint16_t Read16(const uint8_t* p) {
++    return static_cast<uint16_t>(p[0] | (p[1] << 8));
++}
++
++uint32_t Read32(const uint8_t* p) {
++    return Read16(p) | (static_cast<uint32_t>(Read16(p + 2)) << 16);
++}
++
++uint64_t Read64(const uint8_t* p) {
++    return Read32(p) | (static_cast<uint64_t>(Read32(p + 4)) << 32);
++}
++
++bool ReadBytes(FILE* file, void* out, size_t length) {
++    return length == 0 || fread(out, 1, length, file) == length;
++}
++
++bool SeekTo(FILE* file, uint64_t offset) {
++    // newlib usa long de 32 bits: la FAT32 no pasa de 4 GB y los .o2r son mucho menores
++    return offset <= 0x7FFFFFFF && fseek(file, static_cast<long>(offset), SEEK_SET) == 0;
++}
++} // namespace
++
++O2rArchive::O2rArchive(const std::string& archivePath) : Archive(archivePath) {
++}
++
++O2rArchive::~O2rArchive() {
++    Close();
++}
++
++bool O2rArchive::Open() {
++    std::lock_guard<std::mutex> lock(mFileMutex);
++    mFile = fopen(GetPath().c_str(), "rb");
++    if (mFile == nullptr) {
++        SPDLOG_ERROR("No se pudo abrir \"{}\": {}", GetPath(), strerror(errno));
++        return false;
++    }
++    setvbuf(mFile, nullptr, _IOFBF, 32 * 1024);
++    mChunk.resize(kChunkSize);
++
++    if (!ReadIndex()) {
++        SPDLOG_ERROR("\"{}\" no es un zip valido o esta incompleto", GetPath());
++        fclose(mFile);
++        mFile = nullptr;
++        mEntries.clear();
++        return false;
++    }
++    return true;
++}
++
++bool O2rArchive::ReadIndex() {
++    if (fseek(mFile, 0, SEEK_END) != 0) {
++        return false;
++    }
++    const long fileSize = ftell(mFile);
++    if (fileSize < 22) {
++        return false;
++    }
++
++    // El registro final esta al final del archivo, seguido solo de un comentario opcional
++    uint64_t count = 0;
++    uint64_t directory = 0;
++    {
++        const size_t tailSize = std::min<size_t>(fileSize, 22 + 0xFFFF);
++        const long tailStart = fileSize - static_cast<long>(tailSize);
++        std::vector<uint8_t> tail(tailSize);
++        if (!SeekTo(mFile, tailStart) || !ReadBytes(mFile, tail.data(), tailSize)) {
++            return false;
++        }
++        size_t end = tailSize - 22;
++        while (Read32(&tail[end]) != 0x06054b50) {
++            if (end == 0) {
++                return false;
++            }
++            end--;
++        }
++        count = Read16(&tail[end + 10]);
++        directory = Read32(&tail[end + 16]);
++
++        if (count == 0xFFFF || directory == 0xFFFFFFFF) { // zip64
++            uint8_t locator[20];
++            uint8_t record[56];
++            const long locatorOffset = tailStart + static_cast<long>(end) - 20;
++            if (locatorOffset < 0 || !SeekTo(mFile, locatorOffset) || !ReadBytes(mFile, locator, sizeof(locator)) ||
++                Read32(locator) != 0x07064b50 || !SeekTo(mFile, Read64(locator + 8)) ||
++                !ReadBytes(mFile, record, sizeof(record)) || Read32(record) != 0x06064b50) {
++                return false;
++            }
++            count = Read64(record + 32);
++            directory = Read64(record + 48);
++        }
++    }
++
++    // Cada entrada del directorio ocupa al menos 46 bytes
++    if (count > static_cast<uint64_t>(fileSize) / 46 || !SeekTo(mFile, directory)) {
++        return false;
++    }
++    mEntries.reserve(static_cast<size_t>(count));
++
++    std::string name;
++    std::vector<uint8_t> extra;
++    for (uint64_t i = 0; i < count; i++) {
++        uint8_t header[46];
++        if (!ReadBytes(mFile, header, sizeof(header)) || Read32(header) != 0x02014b50) {
++            return false;
++        }
++        const uint16_t method = Read16(header + 10);
++        uint64_t compressedSize = Read32(header + 20);
++        uint64_t size = Read32(header + 24);
++        const uint16_t nameLength = Read16(header + 28);
++        const uint16_t extraLength = Read16(header + 30);
++        const uint16_t commentLength = Read16(header + 32);
++        uint64_t headerOffset = Read32(header + 42);
++
++        name.resize(nameLength);
++        extra.resize(extraLength + commentLength);
++        if (!ReadBytes(mFile, name.data(), nameLength) || !ReadBytes(mFile, extra.data(), extra.size())) {
++            return false;
++        }
++
++        // Campo extra zip64: solo trae los valores que no cupieron en 32 bits, en este orden
++        for (size_t at = 0; at + 4 <= extraLength; at += 4 + Read16(&extra[at + 2])) {
++            const size_t length = Read16(&extra[at + 2]);
++            if (Read16(&extra[at]) != 0x0001 || at + 4 + length > extraLength) {
++                continue;
++            }
++            size_t value = at + 4;
++            for (uint64_t* field : { &size, &compressedSize, &headerOffset }) {
++                if (*field == 0xFFFFFFFF && value + 8 <= at + 4 + length) {
++                    *field = Read64(&extra[value]);
++                    value += 8;
++                }
++            }
++        }
++
++        // Las carpetas pueden tener entrada propia, pero no son archivos
++        if (name.empty() || name.back() == '/') {
++            continue;
++        }
++        if (compressedSize > 0x7FFFFFFF || size > 0x7FFFFFFF || headerOffset > 0x7FFFFFFF) {
++            return false;
++        }
++
++        mEntries.push_back({ CRC64(name.c_str()), static_cast<uint32_t>(headerOffset),
++                             static_cast<uint32_t>(compressedSize), static_cast<uint32_t>(size), method });
++        IndexFile(name);
++    }
++
++    std::sort(mEntries.begin(), mEntries.end(), [](const Entry& a, const Entry& b) { return a.hash < b.hash; });
++    return true;
++}
++
++std::shared_ptr<File> O2rArchive::LoadFile(const std::string& filePath) {
++    return LoadFile(static_cast<uint64_t>(CRC64(filePath.c_str())));
++}
++
++std::shared_ptr<File> O2rArchive::LoadFile(uint64_t hash) {
++    std::lock_guard<std::mutex> lock(mFileMutex);
++    if (mFile == nullptr) {
++        return nullptr;
++    }
++
++    const auto entry = std::lower_bound(mEntries.begin(), mEntries.end(), hash,
++                                        [](const Entry& e, uint64_t value) { return e.hash < value; });
++    if (entry == mEntries.end() || entry->hash != hash || entry->size == 0) {
++        return nullptr;
++    }
++
++    // La cabecera local puede tener un campo extra distinto al del directorio
++    uint8_t header[30];
++    if (!SeekTo(mFile, entry->headerOffset) || !ReadBytes(mFile, header, sizeof(header)) ||
++        Read32(header) != 0x04034b50 ||
++        !SeekTo(mFile, static_cast<uint64_t>(entry->headerOffset) + 30 + Read16(header + 26) + Read16(header + 28))) {
++        SPDLOG_ERROR("Error leyendo \"{}\"", GetPath());
++        clearerr(mFile);
++        return nullptr;
++    }
++
++    auto fileToLoad = std::make_shared<File>();
++    fileToLoad->Buffer = std::make_shared<std::vector<char>>(entry->size);
++    bool ok = false;
++
++    if (entry->method == 0) { // sin comprimir
++        ok = entry->compressedSize == entry->size && ReadBytes(mFile, fileToLoad->Buffer->data(), entry->size);
++    } else if (entry->method == 8) { // deflate, leido por trozos para no duplicar el archivo en memoria
++        z_stream stream = {};
++        if (inflateInit2(&stream, -MAX_WBITS) == Z_OK) {
++            stream.next_out = reinterpret_cast<Bytef*>(fileToLoad->Buffer->data());
++            stream.avail_out = entry->size;
++            uint32_t remaining = entry->compressedSize;
++            int status = Z_OK;
++            while (status == Z_OK) {
++                if (stream.avail_in == 0) {
++                    const uint32_t length = std::min<uint32_t>(remaining, mChunk.size());
++                    if (length == 0 || !ReadBytes(mFile, mChunk.data(), length)) {
++                        break;
++                    }
++                    remaining -= length;
++                    stream.next_in = mChunk.data();
++                    stream.avail_in = length;
++                }
++                status = inflate(&stream, Z_NO_FLUSH);
++            }
++            ok = status == Z_STREAM_END && stream.total_out == entry->size;
++            inflateEnd(&stream);
++        }
++    } else {
++        SPDLOG_ERROR("\"{}\" usa un metodo de compresion no admitido: {}", GetPath(), entry->method);
++    }
++
++    if (!ok) {
++        SPDLOG_ERROR("No se pudo leer un archivo de \"{}\"", GetPath());
++        clearerr(mFile);
++        return nullptr;
++    }
++
++    fileToLoad->IsLoaded = true;
++    return fileToLoad;
++}
++
++bool O2rArchive::Close() {
++    std::lock_guard<std::mutex> lock(mFileMutex);
++    bool success = true;
++    if (mFile != nullptr) {
++        success = fclose(mFile) == 0;
++        mFile = nullptr;
++    }
++    std::vector<Entry>().swap(mEntries);
++    std::vector<uint8_t>().swap(mChunk);
++    return success;
++}
++
++bool O2rArchive::WriteFile(const std::string& filePath, const std::vector<uint8_t>& data) {
++    SPDLOG_ERROR("En Wii no se puede escribir dentro de un .o2r ({})", filePath);
++    return false;
++}
++
++} // namespace Ship
++
++#else // !__wii__
++
+ namespace Ship {
+ O2rArchive::O2rArchive(const std::string& archivePath) : Archive(archivePath) {
+     mZipArchive = nullptr;
+@@ -194,3 +448,5 @@ bool O2rArchive::WriteFile(const std::string& filePath, const std::vector<uint8_
+ }
+
+ } // namespace Ship
++
++#endif // __wii__
 diff --git a/src/ship/window/gui/Gui.cpp b/src/ship/window/gui/Gui.cpp
 index 1f9279b..dd41f23 100644
 --- a/src/ship/window/gui/Gui.cpp
