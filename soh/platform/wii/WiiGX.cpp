@@ -8,12 +8,17 @@
 #include <string.h>
 
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 #include <malloc.h>
 
 #include <algorithm>
 #include <vector>
 
+#include <math.h>
+#include <unistd.h>
+
 #include "WiiGX.h"
+#include "WiiSystem.h"
 
 namespace WiiGx {
 namespace {
@@ -37,6 +42,10 @@ int sCurrentXfb = 0;
 void* sFifo = nullptr;
 bool sEfbClean = true;
 bool sNeedDrawDone = false;
+bool sDisplayOn = false; /* ya se muestra lo que dibuja GX (antes se ve el registro) */
+bool sDebug = false;     /* gx-debug.txt: registro detallado y espera a la GPU en cada dibujo */
+int sDebugDraws = 0;
+volatile bool sDrawDoneFlag = false;
 
 enum DirtyBits : uint32_t {
     DIRTY_VIEWPORT = 1,
@@ -845,7 +854,7 @@ void BindTexture(int slot, float* scaleS, float* scaleT) {
 }
 
 /* Programa fijo y sencillo para los rellenos */
-void DrawFlatQuad(float z, bool color, bool depth) {
+void DrawFlatRect(float x0, float y0, float x1, float y1, float z, bool color, bool depth, u8 r, u8 g, u8 b) {
     GX_SetNumChans(1);
     GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
     GX_SetNumTexGens(0);
@@ -862,11 +871,11 @@ void DrawFlatQuad(float z, bool color, bool depth) {
     GX_SetColorUpdate(color ? GX_TRUE : GX_FALSE);
 
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    static const float xs[4] = { -1.0f, 1.0f, 1.0f, -1.0f };
-    static const float ys[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
+    const float xs[4] = { x0, x1, x1, x0 };
+    const float ys[4] = { y0, y0, y1, y1 };
     for (int i = 0; i < 4; i++) {
         GX_Position3f32(xs[i], ys[i], z);
-        GX_Color4u8(0, 0, 0, 255);
+        GX_Color4u8(r, g, b, 255);
     }
     GX_End();
 
@@ -875,6 +884,55 @@ void DrawFlatQuad(float z, bool color, bool depth) {
     sDirty = DIRTY_ALL;
     sEfbClean = false;
     sNeedDrawDone = true;
+}
+
+void DrawFlatQuad(float z, bool color, bool depth) {
+    DrawFlatRect(-1.0f, -1.0f, 1.0f, 1.0f, z, color, depth, 0, 0, 0);
+}
+
+void DrawDoneCallback() {
+    sDrawDoneFlag = true;
+}
+
+/* Espera a que la GPU termine lo enviado. false si no responde en "ms" milisegundos */
+bool WaitGpu(int ms) {
+    sDrawDoneFlag = false;
+    GX_SetDrawDone();
+    GX_Flush();
+    u64 start = gettime();
+    while (!sDrawDoneFlag) {
+        if (ticks_to_millisecs(diff_ticks(start, gettime())) > static_cast<u64>(ms)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void GpuStuck(const char* where) {
+    char text[200];
+    GXFifoObj fifo;
+    void* rd = nullptr;
+    void* wt = nullptr;
+    GX_GetGPFifo(&fifo);
+    GX_GetFifoPtrs(&fifo, &rd, &wt);
+    snprintf(text, sizeof(text), "La GPU no responde (%s). FIFO: lee %p, escribe %p, ocupado %u bytes", where, rd, wt,
+             static_cast<unsigned>(GX_GetFifoCount(&fifo)));
+    WiiSystem_Fail(text);
+}
+
+/* Cuatro cuadros de colores en las esquinas: prueba de que el video de GX sale */
+void DrawTestBars() {
+    GX_SetViewport(0, 0, kWidth, kHeight, 0, 1);
+    GX_SetScissor(0, 0, kWidth, kHeight);
+    const float s = 0.25f;
+    DrawFlatRect(-1.0f, 1.0f - s, -1.0f + s, 1.0f, 0.0f, true, false, 255, 0, 0);
+    DrawFlatRect(1.0f - s, 1.0f - s, 1.0f, 1.0f, 0.0f, true, false, 0, 255, 0);
+    DrawFlatRect(-1.0f, -1.0f, -1.0f + s, -1.0f + s, 0.0f, true, false, 0, 0, 255);
+    DrawFlatRect(1.0f - s, -1.0f, 1.0f, -1.0f + s, 0.0f, true, false, 255, 255, 255);
+}
+
+bool Finite(float v) {
+    return isfinite(v) && fabsf(v) < 1.0e6f;
 }
 
 } // namespace
@@ -967,11 +1025,19 @@ bool Init() {
     }
     sDummy.width = sDummy.height = sDummy.origWidth = sDummy.origHeight = 4;
 
-    VIDEO_SetNextFramebuffer(sXfb[0]);
-    VIDEO_SetBlack(FALSE);
-    VIDEO_Flush();
-    sCurrentXfb = 1;
+    GX_SetDrawDoneCallback(DrawDoneCallback);
+    sDebug = access("gx-debug.txt", F_OK) == 0;
+
+    /* Se sigue viendo el registro de texto hasta que GX termine el primer cuadro */
+    sCurrentXfb = 0;
     sReady = true;
+    {
+        char text[160];
+        snprintf(text, sizeof(text), "GX: modo %lux%lu (efb %lu), xfb %p y %p, fifo %p%s",
+                 static_cast<unsigned long>(mode->fbWidth), static_cast<unsigned long>(mode->xfbHeight),
+                 static_cast<unsigned long>(mode->efbHeight), sXfb[0], sXfb[1], sFifo, sDebug ? ", gx-debug.txt" : "");
+        WiiSystem_Report(text);
+    }
     sTexDirty = true;
     return true;
 }
@@ -980,7 +1046,7 @@ void Shutdown() {
     if (!sReady) {
         return;
     }
-    GX_DrawDone();
+    WaitGpu(1000);
     sReady = false;
 }
 
@@ -996,6 +1062,9 @@ void EndFrame() {
         return;
     }
     /* El borrado al copiar obedece estas banderas */
+    if (sStats.frames < 180) {
+        DrawTestBars();
+    }
     GX_SetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
     GX_SetColorUpdate(GX_TRUE);
     GX_SetAlphaUpdate(GX_FALSE);
@@ -1012,9 +1081,16 @@ void FinishFrame() {
     if (!sReady) {
         return;
     }
-    GX_DrawDone();
+    if (!WaitGpu(3000)) {
+        GpuStuck("fin del cuadro");
+    }
     sNeedDrawDone = false;
+    if (!sDisplayOn) {
+        WiiSystem_Report("GX: primer cuadro terminado, se muestra la pantalla de GX");
+        sDisplayOn = true;
+    }
     VIDEO_SetNextFramebuffer(sXfb[sCurrentXfb]);
+    VIDEO_SetBlack(FALSE);
     VIDEO_Flush();
     sCurrentXfb ^= 1;
 
@@ -1104,6 +1180,22 @@ void Draw(Shader* sh, const float* buf, size_t floatCount, size_t tris) {
         BindProgram(prog);
     }
 
+    if (sDebug && sDebugDraws < 25) {
+        char text[200];
+        snprintf(text, sizeof(text),
+                 "GX dibujo %d: %u triangulos, etapas %d, texturas %d, niebla %d, vertice %d floats, mascara %x",
+                 sDebugDraws, static_cast<unsigned>(tris), prog->numStages, prog->numTex, prog->fog ? 1 : 0, stride,
+                 mask);
+        WiiSystem_Report(text);
+        for (int i = 0; i < prog->numStages; i++) {
+            const Stage& st = prog->stages[i];
+            snprintf(text, sizeof(text), "  etapa %d: tex %d, color %d, C(%d,%d,%d,%d) A(%d,%d,%d,%d) -> %d", i,
+                     st.texSlot == kNone ? -1 : st.texSlot, st.chan == kNone ? -1 : st.chan, st.cIn[0], st.cIn[1],
+                     st.cIn[2], st.cIn[3], st.aIn[0], st.aIn[1], st.aIn[2], st.aIn[3], st.cDest);
+            WiiSystem_Report(text);
+        }
+    }
+
     float scale[2][2] = { { 1, 1 }, { 1, 1 } };
     for (int s = 0; s < 2; s++) {
         if (sh->usedTextures[s]) {
@@ -1154,8 +1246,20 @@ void Draw(Shader* sh, const float* buf, size_t floatCount, size_t tris) {
         bool skip = false;
         for (int i = 0; i < 3; i++) {
             w[i] = tri[i * stride + 3];
-            if (w[i] <= 1e-6f) {
+            if (!(w[i] > 1e-3f) || !Finite(w[i])) {
                 skip = true;
+            }
+            const float* v = tri + i * stride;
+            if (!Finite(v[0]) || !Finite(v[1]) || !Finite(v[2])) {
+                skip = true;
+            } else if (fabsf(v[0]) > 1.0e4f * w[i] || fabsf(v[1]) > 1.0e4f * w[i]) {
+                skip = true; /* fuera de pantalla por miles de veces: GX se atora con esas cifras */
+            }
+            for (int c = 0; c < prog->numTex; c++) {
+                const float* uv = v + sh->uvOffset[prog->texOfCoord[c]];
+                if (!Finite(uv[0]) || !Finite(uv[1])) {
+                    skip = true;
+                }
             }
         }
         if (skip) {
@@ -1203,6 +1307,15 @@ void Draw(Shader* sh, const float* buf, size_t floatCount, size_t tris) {
     sNeedDrawDone = true;
     sStats.triangles += tris;
     sStats.drawCalls++;
+
+    if (sDebug && sDebugDraws < 25) {
+        if (!WaitGpu(2000)) {
+            char where[40];
+            snprintf(where, sizeof(where), "dibujo %d", sDebugDraws);
+            GpuStuck(where);
+        }
+        sDebugDraws++;
+    }
 }
 
 uint32_t NewTexture() {
@@ -1405,7 +1518,9 @@ uint16_t PeekDepth(int x, int y) {
         return 0xFFFC;
     }
     if (sNeedDrawDone) {
-        GX_DrawDone();
+        if (!WaitGpu(3000)) {
+            GpuStuck("lectura de profundidad");
+        }
         sNeedDrawDone = false;
     }
     x = x < 0 ? 0 : (x >= kWidth ? kWidth - 1 : x);

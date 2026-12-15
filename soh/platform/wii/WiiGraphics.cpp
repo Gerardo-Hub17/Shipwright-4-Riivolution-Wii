@@ -270,6 +270,10 @@ class RenderingWiiGX final : public RenderingWiiBase {
         WiiGx::SetBlend(useAlpha);
     }
     void DrawTriangles(float bufVbo[], size_t bufVboLen, size_t bufVboNumTris) override {
+        if (!mDrewOnce) {
+            mDrewOnce = true;
+            WiiSystem_Step("Primer dibujo");
+        }
         if (mCurrent != nullptr) {
             WiiGx::Draw(&mCurrent->gx, bufVbo, bufVboLen, bufVboNumTris);
         }
@@ -282,6 +286,10 @@ class RenderingWiiGX final : public RenderingWiiBase {
         WiiSystem_Step("GX listo");
     }
     void StartFrame() override {
+        if (!mStartedOnce) {
+            mStartedOnce = true;
+            WiiSystem_Step("Primer cuadro: empieza");
+        }
         WiiGx::StartFrame();
     }
     void EndFrame() override {
@@ -298,6 +306,10 @@ class RenderingWiiGX final : public RenderingWiiBase {
     }
     void FinishRender() override {
         WiiGx::FinishFrame();
+        if (!mFinishedOnce) {
+            mFinishedOnce = true;
+            WiiSystem_Step("Primer cuadro: GPU lista");
+        }
     }
 
     void StartDrawToFramebuffer(int fbId, float noiseScale) override {
@@ -331,6 +343,9 @@ class RenderingWiiGX final : public RenderingWiiBase {
     bool mDepthTest = false;
     bool mDepthMask = false;
     bool mDecal = false;
+    bool mStartedOnce = false;
+    bool mDrewOnce = false;
+    bool mFinishedOnce = false;
 };
 
 class WindowWii final : public GfxWindowBackend {
