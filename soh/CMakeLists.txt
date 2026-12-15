@@ -744,7 +744,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoWii")
     # El programa no cabe en MEM1 (24 MB): soh-wii.ld reparte entre MEM1 y MEM2
     target_sources(${PROJECT_NAME} PRIVATE platform/wii/WiiMemory.c)
     # Arranque (video, mandos, SD, errores en pantalla) y backend grafico, de momento vacio
-    target_sources(${PROJECT_NAME} PRIVATE platform/wii/WiiSystem.cpp platform/wii/WiiNullGraphics.cpp)
+    target_sources(${PROJECT_NAME} PRIVATE platform/wii/WiiSystem.cpp platform/wii/WiiGX.cpp platform/wii/WiiGraphics.cpp)
     # Para dejar el error en pantalla antes de salir (__wrap_abort en WiiSystem.cpp)
     target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--wrap=abort")
     # Pila mas grande para los hilos (WiiMemory.c)

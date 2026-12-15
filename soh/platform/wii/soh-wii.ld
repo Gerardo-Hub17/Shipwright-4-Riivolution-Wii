@@ -64,6 +64,8 @@ SECTIONS {
 	.text : ALIGN_WITH_INPUT {
 		KEEP( *(SORT_NONE(.init)) )
 		*CMakeFiles/soh.dir/src/*(.text .text.* .gnu.linkonce.t.*)
+		*CMakeFiles/soh.dir/platform/wii/WiiGX.*(.text .text.* .gnu.linkonce.t.*)
+		*CMakeFiles/soh.dir/platform/wii/WiiGraphics.*(.text .text.* .gnu.linkonce.t.*)
 		*libultraship.a:*(.text .text.* .gnu.linkonce.t.*)
 		*libogc.a:*(.text .text.* .gnu.linkonce.t.*)
 		*libsysbase.a:*(.text .text.* .gnu.linkonce.t.*)
@@ -91,6 +93,8 @@ SECTIONS {
 		KEEP( *(.rodata.__sys_versioninfo) )
 
 		*CMakeFiles/soh.dir/src/*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*CMakeFiles/soh.dir/platform/wii/WiiGX.*(.rodata .rodata.* .gnu.linkonce.r.*)
+		*CMakeFiles/soh.dir/platform/wii/WiiGraphics.*(.rodata .rodata.* .gnu.linkonce.r.*)
 		*libultraship.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
 		*libogc.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
 		*libsysbase.a:*(.rodata .rodata.* .gnu.linkonce.r.*)
@@ -144,6 +148,8 @@ SECTIONS {
 
 	.data : ALIGN_WITH_INPUT {
 		*CMakeFiles/soh.dir/src/*(.data .data.* .gnu.linkonce.d.*)
+		*CMakeFiles/soh.dir/platform/wii/WiiGX.*(.data .data.* .gnu.linkonce.d.*)
+		*CMakeFiles/soh.dir/platform/wii/WiiGraphics.*(.data .data.* .gnu.linkonce.d.*)
 		*libultraship.a:*(.data .data.* .gnu.linkonce.d.*)
 		*libogc.a:*(.data .data.* .gnu.linkonce.d.*)
 		*libsysbase.a:*(.data .data.* .gnu.linkonce.d.*)
@@ -185,6 +191,8 @@ SECTIONS {
 		*(.dynbss)
 		*(.bss.wii_main_stack) /* pila principal (WiiMemory.c) */
 		*CMakeFiles/soh.dir/src/*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*CMakeFiles/soh.dir/platform/wii/WiiGX.*(.bss .bss.* .gnu.linkonce.b.* COMMON)
+		*CMakeFiles/soh.dir/platform/wii/WiiGraphics.*(.bss .bss.* .gnu.linkonce.b.* COMMON)
 		*libultraship.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
 		*libogc.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)
 		*libsysbase.a:*(.bss .bss.* .gnu.linkonce.b.* COMMON)

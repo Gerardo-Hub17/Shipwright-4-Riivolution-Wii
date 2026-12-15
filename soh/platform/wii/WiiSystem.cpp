@@ -26,6 +26,7 @@
 extern "C" __attribute__((noreturn)) void __real_abort(void);
 
 static bool sVideoReady = false;
+static void* sConsoleFramebuffer = NULL; /* donde se escribe el registro; el juego dibuja en otras */
 static bool sStorageReady = false;
 static volatile bool sPowerPressed = false;
 static volatile bool sResetPressed = false;
@@ -62,6 +63,7 @@ static void StartVideo(void) {
     VIDEO_Init();
     mode = VIDEO_GetPreferredMode(NULL);
     framebuffer = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
+    sConsoleFramebuffer = framebuffer;
     console_init(framebuffer, 20, 20, mode->fbWidth, mode->xfbHeight, mode->fbWidth * VI_DISPLAY_PIX_SZ);
     VIDEO_Configure(mode);
     VIDEO_SetNextFramebuffer(framebuffer);
@@ -102,6 +104,9 @@ static void WaitBeforeLeaving(void) {
     if (!sVideoReady) {
         return;
     }
+    // El juego dibuja en sus propias pantallas: se vuelve a la del registro para poder leerlo
+    VIDEO_SetNextFramebuffer(sConsoleFramebuffer);
+    VIDEO_Flush();
     Report("\nPulsa HOME o START para salir (o espera 60 segundos).");
     for (frame = 0; frame < 60 * 60; frame++) {
         VIDEO_WaitVSync();

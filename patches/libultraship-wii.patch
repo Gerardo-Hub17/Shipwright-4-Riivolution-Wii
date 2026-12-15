@@ -144,7 +144,7 @@ index 2b77a5f..d13e0b4 100644
          default:
              SPDLOG_ERROR("Could not load the correct rendering backend");
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index 2b51ad7..30ac7cb 100644
+index 2b51ad7..84ce312 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
 @@ -7,7 +7,7 @@
@@ -156,7 +156,20 @@ index 2b51ad7..30ac7cb 100644
  #include <dlfcn.h>
  #endif
 
-@@ -3974,6 +3974,10 @@ static bool IsValidResolvedAddress(uintptr_t addr) {
+@@ -69,7 +69,12 @@ std::stack<std::string> currentDir;
+ #define RATIO_Y(activeFb, dims) \
+     ((mFbActive ? activeFb->second.applied_height : dims.height) / (2.0f * HALF_SCREEN_HEIGHT(activeFb)))
+
++#ifdef __wii__
++// Each cached texture is kept in main memory by the GX backend, and there is not much of it
++#define TEXTURE_CACHE_MAX_SIZE 256
++#else
+ #define TEXTURE_CACHE_MAX_SIZE 1024
++#endif
+
+ namespace Fast {
+
+@@ -3974,6 +3979,10 @@ static bool IsValidResolvedAddress(uintptr_t addr) {
      HMODULE module = nullptr;
      return GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                reinterpret_cast<LPCSTR>(addr), &module) != 0;
@@ -167,6 +180,22 @@ index 2b51ad7..30ac7cb 100644
  #else
      // For non-Windows platforms, check whether the address belongs to a loaded object.
      Dl_info info;
+@@ -5038,6 +5047,15 @@ bool Interpreter::ViewportMatchesRendererResolution() {
+ void Interpreter::StartFrame() {
+     mWapi->GetDimensions(&mGfxCurrentWindowDimensions.width, &mGfxCurrentWindowDimensions.height, &mCurWindowPosX,
+                          &mCurWindowPosY);
++#ifdef __wii__
++    // There is no GUI to lay out the game view: it fills the whole screen and is rendered straight into it
++    mCurDimensions.width = mGfxCurrentWindowDimensions.width;
++    mCurDimensions.height = mGfxCurrentWindowDimensions.height;
++    mGameWindowViewport.x = 0;
++    mGameWindowViewport.y = 0;
++    mGameWindowViewport.width = mGfxCurrentWindowDimensions.width;
++    mGameWindowViewport.height = mGfxCurrentWindowDimensions.height;
++#endif
+     if (mCurDimensions.height == 0) {
+         // Avoid division by zero
+         mCurDimensions.height = 1;
 diff --git a/src/ship/Context.cpp b/src/ship/Context.cpp
 index 361a1f7..0c15c08 100644
 --- a/src/ship/Context.cpp
